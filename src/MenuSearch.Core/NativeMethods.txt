@@ -24,3 +24,6 @@ SetForegroundWindow
 ShowWindow
 IsIconic
 SHOW_WINDOW_CMD
+WM_UNINITMENUPOPUP
+GetAncestor
+GET_ANCESTOR_FLAGS

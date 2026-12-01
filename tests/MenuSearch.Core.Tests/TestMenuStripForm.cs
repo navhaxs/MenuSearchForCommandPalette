@@ -47,6 +47,17 @@ internal sealed class TestMenuStripForm : IDisposable
         return _clicked.Contains(text);
     }
 
+    /// <summary>Removes a child item from a top-level menu (as an app might after the menu was scanned).</summary>
+    public void RemoveItem(string topText, string childText)
+        => _form!.Invoke(() =>
+        {
+            var top = _form.MainMenuStrip!.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == topText);
+            top.DropDownItems.Remove(top.DropDownItems.OfType<ToolStripMenuItem>().Single(i => i.Text == childText));
+        });
+
+    public bool IsDropDownOpen(string topText)
+        => (bool)_form!.Invoke(() => _form.MainMenuStrip!.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == topText).DropDown.Visible);
+
     public void Dispose()
     {
         if (_form is { IsDisposed: false } form)

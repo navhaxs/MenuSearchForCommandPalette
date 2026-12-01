@@ -12,8 +12,10 @@ public class TargetWindowResolverTests
         string title = "Untitled - Notepad",
         bool visible = true,
         bool cloaked = false,
-        bool toolWindow = false)
-        => new(new IntPtr(handle), pid, className, title, visible, cloaked, toolWindow);
+        bool toolWindow = false,
+        bool topmost = false,
+        int rootOwner = 0)
+        => new(new IntPtr(handle), pid, className, title, visible, cloaked, toolWindow, topmost, new IntPtr(rootOwner));
 
     private static readonly HashSet<uint> NoExclusions = [];
 
@@ -52,6 +54,30 @@ public class TargetWindowResolverTests
         var picked = TargetWindowResolver.Pick([Window(1, className: className), Window(2)], NoExclusions);
 
         Assert.Equal(new IntPtr(2), picked);
+    }
+
+    [Fact]
+    public void Skips_always_on_top_windows_when_a_normal_window_exists()
+    {
+        var picked = TargetWindowResolver.Pick([Window(1, topmost: true), Window(2)], NoExclusions);
+
+        Assert.Equal(new IntPtr(2), picked);
+    }
+
+    [Fact]
+    public void Falls_back_to_an_always_on_top_window_when_nothing_else_qualifies()
+    {
+        var picked = TargetWindowResolver.Pick([Window(1, topmost: true)], NoExclusions);
+
+        Assert.Equal(new IntPtr(1), picked);
+    }
+
+    [Fact]
+    public void Returns_the_root_owner_for_an_owned_dialog()
+    {
+        var picked = TargetWindowResolver.Pick([Window(1, rootOwner: 9), Window(2)], NoExclusions);
+
+        Assert.Equal(new IntPtr(9), picked);
     }
 
     [Fact]

@@ -124,4 +124,44 @@ public class Win32MenuProviderTests
         Assert.Equal(5000, commands.Count);
         Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(2), $"scan took {stopwatch.Elapsed}");
     }
+
+    [Fact]
+    public void Invoke_returns_false_when_item_was_disabled_after_scan()
+    {
+        using var window = TestMenuWindow.Create(
+            new MenuSpec("File", Children: [new MenuSpec("Open", 1), new MenuSpec("Close", 2)]));
+        var open = Read(window).Single(c => c.Path[^1] == "Open");
+
+        window.DisableItem(1);
+
+        Assert.False(open.Invoke());
+        Thread.Sleep(150);
+        Assert.DoesNotContain(1u, window.CommandsReceived);
+    }
+
+    [Fact]
+    public void Invoke_returns_false_when_item_text_changed_after_scan()
+    {
+        using var window = TestMenuWindow.Create(
+            new MenuSpec("File", Children: [new MenuSpec("Open", 1)]));
+        var open = Read(window).Single();
+
+        window.RenameItem(1, "Delete everything");
+
+        Assert.False(open.Invoke());
+        Thread.Sleep(150);
+        Assert.DoesNotContain(1u, window.CommandsReceived);
+    }
+
+    [Fact]
+    public void Sends_WM_UNINITMENUPOPUP_after_each_submenu_is_read()
+    {
+        using var window = TestMenuWindow.Create(
+            new MenuSpec("File", Children: [new MenuSpec("Open", 1)]));
+
+        Read(window);
+
+        Assert.NotEmpty(window.UninitMenuPopupReceived);
+        Assert.Equal(window.InitMenuPopupReceived, window.UninitMenuPopupReceived);
+    }
 }

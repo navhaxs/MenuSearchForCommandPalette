@@ -22,21 +22,42 @@ public sealed unsafe class Win32MenuProvider : IMenuProvider
         _populateSubmenus = populateSubmenus;
     }
 
+    private readonly record struct Entry(string[] Path, uint Id, string? Shortcut);
+
     public IReadOnlyList<MenuCommand> GetCommands(IntPtr hwnd, CancellationToken ct)
     {
         var window = new HWND(hwnd);
+        return Read(window, ct)
+            .Select(entry => new MenuCommand(entry.Path, entry.Shortcut, () => RunIfUnchanged(window, entry)))
+            .ToArray();
+    }
+
+    private List<Entry> Read(HWND window, CancellationToken ct)
+    {
+        var results = new List<Entry>();
         var bar = PInvoke.GetMenu(window);
-        if (bar.IsNull)
+        if (!bar.IsNull)
         {
-            return [];
+            Walk(window, bar, [], results, ct);
         }
 
-        var results = new List<MenuCommand>();
-        Walk(window, bar, [], results, ct);
         return results;
     }
 
-    private void Walk(HWND window, HMENU menu, List<string> path, List<MenuCommand> results, CancellationToken ct)
+    /// <summary>Runs the command only if the same item (same path and id) is still present and enabled.</summary>
+    private bool RunIfUnchanged(HWND window, Entry scanned)
+    {
+        if (!PInvoke.IsWindow(window))
+        {
+            return false;
+        }
+
+        var stillThere = Read(window, CancellationToken.None)
+            .Any(current => current.Id == scanned.Id && current.Path.AsSpan().SequenceEqual(scanned.Path));
+        return stillThere && PInvoke.PostMessage(window, PInvoke.WM_COMMAND, (nuint)(scanned.Id & 0xFFFF), 0);
+    }
+
+    private void Walk(HWND window, HMENU menu, List<string> path, List<Entry> results, CancellationToken ct)
     {
         var count = PInvoke.GetMenuItemCount(menu);
         for (uint index = 0; index < count; index++)
@@ -90,14 +111,24 @@ public sealed unsafe class Win32MenuProvider : IMenuProvider
                 path.Add(label);
                 Walk(window, info.hSubMenu, path, results, ct);
                 path.RemoveAt(path.Count - 1);
+                if (_populateSubmenus)
+                {
+                    // Pair every WM_INITMENUPOPUP with WM_UNINITMENUPOPUP so apps that fill menus on init can clean up.
+                    nuint ignoredUninit;
+                    PInvoke.SendMessageTimeout(
+                        window,
+                        PInvoke.WM_UNINITMENUPOPUP,
+                        (nuint)info.hSubMenu.Value,
+                        0,
+                        SEND_MESSAGE_TIMEOUT_FLAGS.SMTO_ABORTIFHUNG,
+                        PopulateTimeoutMs,
+                        &ignoredUninit);
+                }
+
                 continue;
             }
 
-            var id = info.wID;
-            results.Add(new MenuCommand(
-                [.. path, label],
-                shortcut,
-                () => PInvoke.IsWindow(window) && PInvoke.PostMessage(window, PInvoke.WM_COMMAND, (nuint)(id & 0xFFFF), 0)));
+            results.Add(new Entry([.. path, label], info.wID, shortcut));
         }
     }
 

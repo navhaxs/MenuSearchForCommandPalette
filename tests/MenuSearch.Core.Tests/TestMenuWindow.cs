@@ -27,6 +27,8 @@ internal sealed class TestMenuWindow : IDisposable
     private readonly MenuSpec[] _spec;
     private readonly List<uint> _commands = [];
     private readonly List<IntPtr> _popups = [];
+    private readonly List<IntPtr> _uninit = [];
+    private readonly Dictionary<uint, HMENU> _owners = [];
     private readonly object _lock = new();
     private readonly WNDPROC _wndProc;
     private Exception? _startupError;
@@ -48,6 +50,24 @@ internal sealed class TestMenuWindow : IDisposable
     public IReadOnlyList<IntPtr> InitMenuPopupReceived
     {
         get { lock (_lock) { return _popups.ToArray(); } }
+    }
+
+    public IReadOnlyList<IntPtr> UninitMenuPopupReceived
+    {
+        get { lock (_lock) { return _uninit.ToArray(); } }
+    }
+
+    /// <summary>Greys out the item with this command id (as an app might after the menu was scanned).</summary>
+    public void DisableItem(uint id)
+        => PInvoke.EnableMenuItem(_owners[id], id, MENU_ITEM_FLAGS.MF_BYCOMMAND | MENU_ITEM_FLAGS.MF_GRAYED);
+
+    /// <summary>Changes the label of the item with this command id, keeping its id.</summary>
+    public unsafe void RenameItem(uint id, string newText)
+    {
+        fixed (char* p = newText)
+        {
+            PInvoke.ModifyMenu(_owners[id], id, MENU_ITEM_FLAGS.MF_BYCOMMAND | MENU_ITEM_FLAGS.MF_STRING, id, p);
+        }
     }
 
     public static TestMenuWindow Create(params MenuSpec[] top)
@@ -140,7 +160,7 @@ internal sealed class TestMenuWindow : IDisposable
 
     }
 
-    private static unsafe HMENU Build(MenuSpec[] items, bool isBar)
+    private unsafe HMENU Build(MenuSpec[] items, bool isBar)
     {
         var menu = isBar ? PInvoke.CreateMenu() : PInvoke.CreatePopupMenu();
         foreach (var item in items)
@@ -162,6 +182,7 @@ internal sealed class TestMenuWindow : IDisposable
             else
             {
                 AppendText(menu, MENU_ITEM_FLAGS.MF_STRING | disabled, item.Id, item.Text!);
+                _owners[item.Id] = menu;
             }
         }
 
@@ -188,6 +209,9 @@ internal sealed class TestMenuWindow : IDisposable
                 break;
             case PInvoke.WM_INITMENUPOPUP:
                 lock (_lock) { _popups.Add((IntPtr)wParam.Value); }
+                break;
+            case PInvoke.WM_UNINITMENUPOPUP:
+                lock (_lock) { _uninit.Add((IntPtr)wParam.Value); }
                 break;
             case PInvoke.WM_CLOSE:
                 PInvoke.DestroyWindow(hwnd);

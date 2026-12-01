@@ -72,4 +72,28 @@ public class UiaMenuProviderTests
 
         Assert.Equal(["File > Open"], paths);
     }
+
+    [Fact]
+    public void Failed_invoke_leaves_no_menu_open_in_the_app()
+    {
+        using var form = TestMenuStripForm.Create(
+            new StripSpec("File", Children: [new StripSpec("Open"), new StripSpec("Save")]));
+        var open = Read(form).Single(c => c.Path[^1] == "Open");
+
+        form.RemoveItem("File", "Open");
+
+        Assert.False(open.Invoke());
+        Assert.False(form.IsDropDownOpen("File"));
+    }
+
+    [Fact]
+    public void Scan_collapses_the_menus_it_opened()
+    {
+        using var form = TestMenuStripForm.Create(
+            new StripSpec("File", Children: [new StripSpec("Open")]));
+
+        Read(form);
+
+        Assert.False(form.IsDropDownOpen("File"));
+    }
 }

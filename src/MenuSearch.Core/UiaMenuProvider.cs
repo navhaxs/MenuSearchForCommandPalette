@@ -89,26 +89,45 @@ public sealed class UiaMenuProvider : IMenuProvider
 
             // An item that can expand but exposes no children is a menu we cannot read, not a command.
             var children = Children(item, out var expanded);
-            path.Add(label);
-            if (children.Length > 0)
+            try
             {
-                Walk(hwnd, item, path, results, clock, ct);
-            }
-            else if (item.Patterns.Invoke.IsSupported && !item.Patterns.ExpandCollapse.IsSupported)
-            {
-                var fullPath = path.ToArray();
-                var accelerator = item.Properties.AcceleratorKey.ValueOrDefault;
-                results.Add(new MenuCommand(
-                    fullPath,
-                    shortcut ?? (string.IsNullOrWhiteSpace(accelerator) ? null : accelerator),
-                    () => InvokeByPath(hwnd, fullPath)));
-            }
+                path.Add(label);
+                if (children.Length > 0)
+                {
+                    Walk(hwnd, item, path, results, clock, ct);
+                }
+                else if (item.Patterns.Invoke.IsSupported && !item.Patterns.ExpandCollapse.IsSupported)
+                {
+                    var fullPath = path.ToArray();
+                    var accelerator = item.Properties.AcceleratorKey.ValueOrDefault;
+                    results.Add(new MenuCommand(
+                        fullPath,
+                        shortcut ?? (string.IsNullOrWhiteSpace(accelerator) ? null : accelerator),
+                        () => InvokeByPath(hwnd, fullPath)));
+                }
 
-            path.RemoveAt(path.Count - 1);
-            if (expanded)
-            {
-                item.Patterns.ExpandCollapse.PatternOrDefault?.Collapse();
+                path.RemoveAt(path.Count - 1);
             }
+            finally
+            {
+                // Never leave a menu open in the target app, even when cancelled or on error.
+                if (expanded)
+                {
+                    Collapse(item);
+                }
+            }
+        }
+    }
+
+    private static void Collapse(AutomationElement item)
+    {
+        try
+        {
+            item.Patterns.ExpandCollapse.PatternOrDefault?.Collapse();
+        }
+        catch (Exception)
+        {
+            // best effort
         }
     }
 
@@ -148,6 +167,7 @@ public sealed class UiaMenuProvider : IMenuProvider
             return false;
         }
 
+        var expandedItems = new List<AutomationElement>();
         try
         {
             using var automation = new UIA3Automation();
@@ -172,7 +192,12 @@ public sealed class UiaMenuProvider : IMenuProvider
                     return true;
                 }
 
-                _ = Children(item, out _);
+                _ = Children(item, out var expanded);
+                if (expanded)
+                {
+                    expandedItems.Add(item);
+                }
+
                 current = item;
             }
 
@@ -181,6 +206,14 @@ public sealed class UiaMenuProvider : IMenuProvider
         catch (Exception)
         {
             return false;
+        }
+        finally
+        {
+            // A menu opened on the way to the item must not stay open when the item is missing or the call fails.
+            foreach (var item in Enumerable.Reverse(expandedItems))
+            {
+                Collapse(item);
+            }
         }
     }
 }

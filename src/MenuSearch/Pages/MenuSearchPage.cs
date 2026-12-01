@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
-using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -17,21 +16,19 @@ namespace MenuSearch;
 #pragma warning disable CA1001
 internal sealed partial class MenuSearchPage : DynamicListPage
 {
-    // The page object lives as long as the extension, and Command Palette gives no "page opened" signal we know of.
-    // GetItems() arriving after this much silence means the palette was (re)opened: scan the app behind it again.
-    private static readonly long IdleRescanTicks = Stopwatch.Frequency * 3 / 2;
-
     // Building thousands of ListItems over COM is slow; show the best matches only.
     private const int MaxResults = 500;
 
     private readonly IMenuProvider _provider = new CompositeMenuProvider(new Win32MenuProvider(), new UiaMenuProvider());
+
+    // Command Palette gives no "page opened" signal, so rescans follow the window behind the palette, the age of the
+    // last scan, and whether the user is typing (see RescanPolicy).
+    private readonly RescanPolicy _policy = new(() => Environment.TickCount64, TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(1500));
     private readonly object _gate = new();
 
     private CancellationTokenSource? _scanCancel;
     private ScanResult? _scan; // null while a scan is running
     private IntPtr _target;
-    private string _query = string.Empty;
-    private long _lastActivity;
 
     public MenuSearchPage()
     {
@@ -43,11 +40,11 @@ internal sealed partial class MenuSearchPage : DynamicListPage
 
     public override IListItem[] GetItems()
     {
-        var reopened = Touch();
-        Trace.Log($"GetItems reopened={reopened} query='{_query}'");
-        if (reopened || _scanCancel is null)
+        var rescan = _policy.ShouldRescan(TargetWindowResolver.Resolve, out var target);
+        Trace.Log($"GetItems rescan={rescan} target={target} query='{SearchText}'");
+        if (rescan)
         {
-            StartScan();
+            StartScan(target);
         }
 
         return BuildItems();
@@ -56,19 +53,11 @@ internal sealed partial class MenuSearchPage : DynamicListPage
     public override void UpdateSearchText(string oldSearch, string newSearch)
     {
         Trace.Log($"UpdateSearchText '{oldSearch}' -> '{newSearch}'");
-        _query = newSearch;
-        Touch();
+        _policy.NoteKeystroke();
         RaiseItemsChanged();
     }
 
-    /// <summary>Marks activity and reports whether the page had been idle long enough to count as a fresh open.</summary>
-    private bool Touch()
-    {
-        var now = Stopwatch.GetTimestamp();
-        return now - Interlocked.Exchange(ref _lastActivity, now) > IdleRescanTicks;
-    }
-
-    private void StartScan()
+    private void StartScan(IntPtr target)
     {
         CancellationTokenSource cancel;
         lock (_gate)
@@ -78,15 +67,13 @@ internal sealed partial class MenuSearchPage : DynamicListPage
             _scan = null;
         }
 
+        _policy.NoteScanStarted(target);
         IsLoading = true;
         _ = Task.Run(() =>
         {
             ScanResult result;
-            var target = IntPtr.Zero;
             try
             {
-                target = TargetWindowResolver.Resolve();
-                Trace.Log($"scan target={target}");
                 result = MenuScanner.Scan(target, _provider, cancel.Token);
             }
             catch (OperationCanceledException)
@@ -110,6 +97,7 @@ internal sealed partial class MenuSearchPage : DynamicListPage
                 _scan = result;
             }
 
+            _policy.NoteScanCompleted();
             Trace.Log($"scan done status={result.Status} commands={result.Commands.Count}");
             IsLoading = false;
             RaiseItemsChanged();
@@ -136,7 +124,7 @@ internal sealed partial class MenuSearchPage : DynamicListPage
             return [new ListItem(new NoOpCommand()) { Title = StatusMessage(scan.Status) }];
         }
 
-        return MenuFilter.Apply(scan.Commands, _query, MaxResults)
+        return MenuFilter.Apply(scan.Commands, SearchText, MaxResults)
             .Select(command => (IListItem)new ListItem(new InvokeMenuCommand(target, command))
             {
                 Title = command.Path[^1],

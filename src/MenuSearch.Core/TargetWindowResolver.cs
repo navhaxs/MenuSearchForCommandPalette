@@ -13,7 +13,9 @@ public sealed record WindowInfo(
     string Title,
     bool IsVisible,
     bool IsCloaked,
-    bool IsToolWindow);
+    bool IsToolWindow,
+    bool IsTopmost = false,
+    IntPtr RootOwner = default);
 
 /// <summary>
 /// Finds the window the user was in before Command Palette opened: the first qualifying window in
@@ -25,25 +27,28 @@ public static unsafe class TargetWindowResolver
 
     private static readonly HashSet<string> ShellClasses = ["Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Progman", "WorkerW"];
 
-    /// <summary>Pure selection logic: first window that is a normal, visible, titled, non-shell window of a non-excluded process.</summary>
+    /// <summary>
+    /// Pure selection logic: the first normal, visible, titled, non-shell window of a non-excluded process.
+    /// Always-on-top windows (picture-in-picture, pinned notes) are only chosen when nothing else qualifies.
+    /// An owned dialog resolves to its root owner, because the menu belongs to the main window.
+    /// </summary>
     public static IntPtr Pick(IEnumerable<WindowInfo> zOrderTopFirst, ISet<uint> excludedProcessIds)
     {
-        foreach (var window in zOrderTopFirst)
-        {
-            if (excludedProcessIds.Contains(window.ProcessId)
-                || !window.IsVisible
-                || window.IsCloaked
-                || window.IsToolWindow
-                || window.Title.Length == 0
-                || ShellClasses.Contains(window.ClassName))
-            {
-                continue;
-            }
+        var candidates = zOrderTopFirst.Where(window =>
+            !excludedProcessIds.Contains(window.ProcessId)
+            && window.IsVisible
+            && !window.IsCloaked
+            && !window.IsToolWindow
+            && window.Title.Length > 0
+            && !ShellClasses.Contains(window.ClassName)).ToList();
 
-            return window.Hwnd;
+        var chosen = candidates.FirstOrDefault(window => !window.IsTopmost) ?? candidates.FirstOrDefault();
+        if (chosen is null)
+        {
+            return IntPtr.Zero;
         }
 
-        return IntPtr.Zero;
+        return chosen.RootOwner != IntPtr.Zero ? chosen.RootOwner : chosen.Hwnd;
     }
 
     /// <summary>Enumerates real top-level windows in z-order and picks the target. Returns <see cref="IntPtr.Zero"/> if none.</summary>
@@ -81,8 +86,12 @@ public static unsafe class TargetWindowResolver
 
         var exStyle = (uint)PInvoke.GetWindowLong(hwnd, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE);
         var isTool = (exStyle & (uint)WINDOW_EX_STYLE.WS_EX_TOOLWINDOW) != 0;
+        var isTopmost = (exStyle & (uint)WINDOW_EX_STYLE.WS_EX_TOPMOST) != 0;
 
-        return new WindowInfo(hwnd, processId, className, title, PInvoke.IsWindowVisible(hwnd), cloaked != 0, isTool);
+        var rootOwner = PInvoke.GetAncestor(hwnd, GET_ANCESTOR_FLAGS.GA_ROOTOWNER);
+        var owner = rootOwner == hwnd ? IntPtr.Zero : (IntPtr)rootOwner.Value;
+
+        return new WindowInfo(hwnd, processId, className, title, PInvoke.IsWindowVisible(hwnd), cloaked != 0, isTool, isTopmost, owner);
     }
 
     private static string ReadString(HWND hwnd, bool className)

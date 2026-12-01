@@ -22,7 +22,7 @@ dotnet build src/MenuSearch/MenuSearch.csproj -p:Platform=x64
 Add-AppxPackage -Register src\MenuSearch\bin\x64\Debug\net10.0-windows10.0.26100.0\win-x64\AppxManifest.xml
 ```
 
-Requires Windows Developer Mode. Stop `MenuSearch.exe` (the running extension) before rebuilding, since the
+Requires Windows Developer Mode. The extension build is deliberately untrimmed (FlaUI uses COM interop). Stop `MenuSearch.exe` (the running extension) before rebuilding, since the
 build overwrites it, then run Command Palette's **Reload** command after re-registering.
 
 Tests (Core library): `dotnet test tests/MenuSearch.Core.Tests -p:Platform=x64`
@@ -50,4 +50,5 @@ readable), and the composite used the Win32 result.
 - [ ] Open the palette over app A, then over app B: the second scan shows B's menus.
 - [ ] Close the target app, then pick a stale result: toast "Menu item no longer available".
 - [ ] The palette stays responsive while a big menu scans.
-- [ ] The "reopened" heuristic (rescan after 1.5 s of silence) rescans on each open; use the trace log to check.
+- [ ] Rescan policy: opening over a different app rescans; reopening over the same app rescans after 5 s; typing never rescans. Use the trace log to check how Command Palette calls the page.
+- [ ] UIA path (e.g. a WPF app): the target app is not given focus before invoking; confirm commands still run.
