@@ -4,7 +4,7 @@ public static class FuzzyMatcher
 {
     private const int CharScore = 100;
     private const int WordStartBonus = 60;
-    private const int ConsecutiveBonus = 30;
+    private const int ConsecutiveBonus = 70;
 
     /// <summary>
     /// Case-insensitive subsequence match. Returns -1 when the query does not match, 0 for an

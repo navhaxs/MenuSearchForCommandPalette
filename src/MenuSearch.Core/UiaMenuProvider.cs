@@ -87,13 +87,14 @@ public sealed class UiaMenuProvider : IMenuProvider
                 continue;
             }
 
+            // An item that can expand but exposes no children is a menu we cannot read, not a command.
             var children = Children(item, out var expanded);
             path.Add(label);
             if (children.Length > 0)
             {
                 Walk(hwnd, item, path, results, clock, ct);
             }
-            else if (item.Patterns.Invoke.IsSupported)
+            else if (item.Patterns.Invoke.IsSupported && !item.Patterns.ExpandCollapse.IsSupported)
             {
                 var fullPath = path.ToArray();
                 var accelerator = item.Properties.AcceleratorKey.ValueOrDefault;
