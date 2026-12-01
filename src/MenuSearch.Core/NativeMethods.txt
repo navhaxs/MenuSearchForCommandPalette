@@ -1,0 +1,8 @@
+GetMenu
+GetMenuItemCount
+GetMenuItemInfo
+SendMessageTimeout
+PostMessage
+IsWindow
+WM_COMMAND
+WM_INITMENUPOPUP

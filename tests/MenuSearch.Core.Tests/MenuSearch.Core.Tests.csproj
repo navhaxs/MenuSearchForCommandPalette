@@ -12,6 +12,7 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="Microsoft.Windows.CsWin32"><PrivateAssets>all</PrivateAssets></PackageReference>
     <ProjectReference Include="..\..\src\MenuSearch.Core\MenuSearch.Core.csproj" />
   </ItemGroup>
 </Project>
