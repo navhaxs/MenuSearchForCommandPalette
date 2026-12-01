@@ -23,7 +23,7 @@ Add-AppxPackage -Register src\MenuSearch\bin\x64\Debug\net10.0-windows10.0.26100
 ```
 
 Requires Windows Developer Mode. The extension build is deliberately untrimmed (FlaUI uses COM interop). Stop `MenuSearch.exe` (the running extension) before rebuilding, since the
-build overwrites it, then run Command Palette's **Reload** command after re-registering.
+build overwrites it, then re-register. After re-registering, fully quit Command Palette (tray icon, Quit) and reopen it: using only **Reload** left duplicate "Menu Search" entries in Settings > Extensions until the palette was restarted.
 
 Tests (Core library): `dotnet test tests/MenuSearch.Core.Tests -p:Platform=x64`
 
