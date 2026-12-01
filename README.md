@@ -9,7 +9,8 @@ you were just using ("File > Save As...", "Edit > Find..."). The command runs in
 2. **Win32 menu first:** reads the window's classic menu bar directly (fast, nothing opens on screen).
 3. **UIA fallback:** if the window has no Win32 menu bar, walks its UI Automation menu bar (WPF, WinForms
    `MenuStrip`, ...). Submenus are expanded to be read, which can be visible, then collapsed.
-4. Fuzzy match on the full path (`Menu > Submenu > Item`); shortcut hints shown as tags; the list shows
+4. Each result row shows the target app's icon. It is cached as a PNG per app in `%LOCALAPPDATA%\MenuSearch\icons` and every row points at that file (one shared in-memory stream left some rows blank).
+5. Fuzzy match on the full path (`Menu > Submenu > Item`); shortcut hints shown as tags; the list shows
    the best 500 matches.
 
 Not supported yet: apps that expose no menu (Office ribbon, Chrome, Firefox, most Electron apps),
@@ -41,7 +42,7 @@ Run by hand against a real app (`RealAppManualTests`, msinfo32): the Win32 provi
 (File/Edit, with shortcut hints) in about 15 ms; the UIA provider returned none for it (correct: nothing
 readable), and the composite used the Win32 result.
 
-**Verified inside Command Palette by hand:** searching works, and Enter runs the command in Studio One (a Win32 app whose menus use `MNS_NOTIFYBYPOS`, so the item is invoked with `WM_MENUCOMMAND` by position instead of `WM_COMMAND` by id).
+**Verified inside Command Palette by hand:** searching works, the extension icon and the target app's icon show on every row, and Enter runs the command in Studio One (a Win32 app whose menus use `MNS_NOTIFYBYPOS`, so the item is invoked with `WM_MENUCOMMAND` by position instead of `WM_COMMAND` by id).
 
 **Not yet verified inside Command Palette itself** (needs a person at the palette; tick when checked):
 
