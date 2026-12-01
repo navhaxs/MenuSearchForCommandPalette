@@ -18,6 +18,7 @@ public partial class MenuSearchCommandsProvider : CommandProvider
 
     public MenuSearchCommandsProvider()
     {
+        MenuSearch.Core.Diagnostics.Sink = Trace.Log;
         DisplayName = "Menu Search";
         Icon = IconHelpers.FromRelativePath("Assets\\MenuSearch.png");
         _commands = [

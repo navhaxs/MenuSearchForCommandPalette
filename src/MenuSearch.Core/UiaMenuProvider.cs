@@ -162,8 +162,10 @@ public sealed class UiaMenuProvider : IMenuProvider
 
     private static bool InvokeByPath(IntPtr hwnd, string[] path)
     {
+        Diagnostics.Log($"uia invoke start path='{string.Join(" > ", path)}'");
         if (!PInvoke.IsWindow(new HWND(hwnd)))
         {
+            Diagnostics.Log("uia invoke: window gone");
             return false;
         }
 
@@ -177,6 +179,7 @@ public sealed class UiaMenuProvider : IMenuProvider
                 var item = MenuItems(current).FirstOrDefault(i => MenuText.Clean(i.Name ?? string.Empty, out _) == path[depth]);
                 if (item is null || !item.IsEnabled)
                 {
+                    Diagnostics.Log($"uia invoke: depth {depth} '{path[depth]}' {(item is null ? "not found" : "disabled")}");
                     return false;
                 }
 
@@ -185,14 +188,17 @@ public sealed class UiaMenuProvider : IMenuProvider
                     var invoke = item.Patterns.Invoke.PatternOrDefault;
                     if (invoke is null)
                     {
+                        Diagnostics.Log("uia invoke: leaf has no Invoke pattern");
                         return false;
                     }
 
                     invoke.Invoke();
+                    Diagnostics.Log("uia invoke: Invoke() returned");
                     return true;
                 }
 
-                _ = Children(item, out var expanded);
+                var opened = Children(item, out var expanded);
+                Diagnostics.Log($"uia invoke: depth {depth} '{path[depth]}' expanded={expanded} children={opened.Length}");
                 if (expanded)
                 {
                     expandedItems.Add(item);
@@ -203,8 +209,9 @@ public sealed class UiaMenuProvider : IMenuProvider
 
             return false;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            Diagnostics.Log($"uia invoke failed: {ex.GetType().Name}: {ex.Message}");
             return false;
         }
         finally
