@@ -3,13 +3,13 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MenuSearch.Core;
 using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
-using Windows.Storage.Streams;
 
 namespace MenuSearch;
 
@@ -149,26 +149,47 @@ internal sealed partial class MenuSearchPage : DynamicListPage
             .ToArray();
     }
 
-    /// <summary>The target app's icon (from its executable), shared by every result row. Null when unavailable.</summary>
+    private static readonly string IconCacheDirectory = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "MenuSearch",
+        "icons");
+
+    /// <summary>
+    /// The target app's icon, as a file shared by every result row (one shared in-memory stream left some rows blank).
+    /// Null when unavailable.
+    /// </summary>
     private static IconInfo? LoadAppIcon(IntPtr target)
     {
         try
         {
             var exe = AppIcon.GetExecutablePath(target);
-            var stream = exe is null ? null : ThumbnailHelper.GetThumbnail(exe).GetAwaiter().GetResult();
-            if (stream is null)
+            if (exe is null)
             {
                 return null;
             }
 
-            var data = new IconData(RandomAccessStreamReference.CreateFromStream(stream));
-            return new IconInfo(data, data);
+            var file = AppIconCache.GetOrCreateFile(exe, IconCacheDirectory, () => RenderIcon(exe));
+            return file is null ? null : new IconInfo(file);
         }
         catch (Exception ex)
         {
             Trace.Log($"app icon failed: {ex.Message}");
             return null;
         }
+    }
+
+    private static byte[]? RenderIcon(string exe)
+    {
+        var stream = ThumbnailHelper.GetThumbnail(exe).GetAwaiter().GetResult();
+        if (stream is null)
+        {
+            return null;
+        }
+
+        stream.Seek(0);
+        using var memory = new MemoryStream();
+        stream.AsStreamForRead().CopyTo(memory);
+        return memory.ToArray();
     }
 
     private static string StatusMessage(ScanStatus status) => status switch
