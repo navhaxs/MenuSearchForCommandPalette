@@ -9,98 +9,108 @@ public class RescanPolicyTests
 
     private long _now;
 
-    private RescanPolicy Policy() => new(() => _now, staleAfter: TimeSpan.FromSeconds(5), idleGap: TimeSpan.FromMilliseconds(1500));
+    private RescanPolicy Policy() => new(() => _now, staleAfter: TimeSpan.FromSeconds(5));
 
     private void Advance(double seconds) => _now += (long)(seconds * 1000);
 
     [Fact]
-    public void Rescans_when_nothing_was_scanned_yet()
+    public void Rescans_when_the_palette_opens_and_nothing_was_scanned_yet()
     {
-        Assert.True(Policy().ShouldRescan(() => AppA, out var target));
+        Assert.True(Policy().ShouldRescan(() => AppA, paletteVisible: true, out var target));
         Assert.Equal(AppA, target);
     }
 
     [Fact]
-    public void Does_not_rescan_right_after_a_slow_scan_completes()
+    public void Never_rescans_or_resolves_while_the_palette_is_hidden()
     {
         var policy = Policy();
-        policy.NoteScanStarted(AppA);
-        Advance(3); // slow scan, longer than the idle gap
-        policy.NoteScanCompleted();
-
-        Assert.False(policy.ShouldRescan(() => AppA, out _));
-    }
-
-    [Fact]
-    public void Does_not_start_a_second_scan_while_one_is_running_for_the_same_target()
-    {
-        var policy = Policy();
-        policy.NoteScanStarted(AppA);
-        Advance(10);
-
-        Assert.False(policy.ShouldRescan(() => AppA, out _));
-    }
-
-    [Fact]
-    public void Rescans_when_the_target_window_changed()
-    {
-        var policy = Policy();
-        policy.NoteScanStarted(AppA);
-        policy.NoteScanCompleted();
-
-        Assert.True(policy.ShouldRescan(() => AppB, out var target));
-        Assert.Equal(AppB, target);
-    }
-
-    [Fact]
-    public void Rescans_when_the_scan_is_stale_and_the_user_is_idle()
-    {
-        var policy = Policy();
-        policy.NoteScanStarted(AppA);
-        policy.NoteScanCompleted();
-        Advance(6);
-
-        Assert.True(policy.ShouldRescan(() => AppA, out var target));
-        Assert.Equal(AppA, target);
-    }
-
-    [Fact]
-    public void Does_not_rescan_a_fresh_scan_for_the_same_target()
-    {
-        var policy = Policy();
-        policy.NoteScanStarted(AppA);
-        policy.NoteScanCompleted();
-        Advance(4);
-
-        Assert.False(policy.ShouldRescan(() => AppA, out _));
-    }
-
-    [Fact]
-    public void Does_not_rescan_or_resolve_while_the_user_is_typing()
-    {
-        var policy = Policy();
-        policy.NoteScanStarted(AppA);
-        policy.NoteScanCompleted();
-        Advance(6);
-        policy.NoteKeystroke();
         var resolved = false;
 
-        var result = policy.ShouldRescan(() => { resolved = true; return AppB; }, out _);
+        var result = policy.ShouldRescan(() => { resolved = true; return AppA; }, paletteVisible: false, out _);
 
         Assert.False(result);
         Assert.False(resolved);
     }
 
     [Fact]
-    public void Rescans_again_once_typing_stops()
+    public void Keeps_the_same_target_for_the_whole_open_session_even_if_the_window_order_changes()
     {
         var policy = Policy();
+        Assert.True(policy.ShouldRescan(() => AppA, paletteVisible: true, out _));
+        policy.NoteScanStarted(AppA);
+        Advance(3);
+        policy.NoteScanCompleted();
+        var resolved = false;
+
+        // The scan itself reshuffles windows, so a later look at the window order may name another app.
+        var again = policy.ShouldRescan(() => { resolved = true; return AppB; }, paletteVisible: true, out _);
+
+        Assert.False(again);
+        Assert.False(resolved);
+    }
+
+    [Fact]
+    public void A_hidden_refresh_after_the_session_ended_does_not_scan()
+    {
+        var policy = Policy();
+        policy.ShouldRescan(() => AppA, paletteVisible: true, out _);
         policy.NoteScanStarted(AppA);
         policy.NoteScanCompleted();
-        Advance(6);
-        policy.NoteKeystroke();
-        Advance(2);
+        policy.EndSession();
+        Advance(60);
 
-        Assert.True(policy.ShouldRescan(() => AppA, out _));
+        Assert.False(policy.ShouldRescan(() => AppA, paletteVisible: false, out _));
+    }
+
+    [Fact]
+    public void A_new_session_rescans_when_the_target_changed()
+    {
+        var policy = Policy();
+        policy.ShouldRescan(() => AppA, paletteVisible: true, out _);
+        policy.NoteScanStarted(AppA);
+        policy.NoteScanCompleted();
+        policy.EndSession();
+
+        Assert.True(policy.ShouldRescan(() => AppB, paletteVisible: true, out var target));
+        Assert.Equal(AppB, target);
+    }
+
+    [Fact]
+    public void A_new_session_for_the_same_fresh_target_reuses_the_scan()
+    {
+        var policy = Policy();
+        policy.ShouldRescan(() => AppA, paletteVisible: true, out _);
+        policy.NoteScanStarted(AppA);
+        policy.NoteScanCompleted();
+        policy.EndSession();
+        Advance(4);
+
+        Assert.False(policy.ShouldRescan(() => AppA, paletteVisible: true, out _));
+    }
+
+    [Fact]
+    public void A_new_session_for_the_same_stale_target_rescans()
+    {
+        var policy = Policy();
+        policy.ShouldRescan(() => AppA, paletteVisible: true, out _);
+        policy.NoteScanStarted(AppA);
+        policy.NoteScanCompleted();
+        policy.EndSession();
+        Advance(6);
+
+        Assert.True(policy.ShouldRescan(() => AppA, paletteVisible: true, out var target));
+        Assert.Equal(AppA, target);
+    }
+
+    [Fact]
+    public void A_new_session_while_a_scan_is_still_running_for_the_same_target_does_not_start_another()
+    {
+        var policy = Policy();
+        policy.ShouldRescan(() => AppA, paletteVisible: true, out _);
+        policy.NoteScanStarted(AppA);
+        policy.EndSession();
+        Advance(10);
+
+        Assert.False(policy.ShouldRescan(() => AppA, paletteVisible: true, out _));
     }
 }

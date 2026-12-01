@@ -26,10 +26,11 @@ internal sealed partial class MenuSearchPage : DynamicListPage
 
     // Command Palette gives no "page opened" signal, so rescans follow the window behind the palette, the age of the
     // last scan, and whether the user is typing (see RescanPolicy).
-    private readonly RescanPolicy _policy = new(() => Environment.TickCount64, TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(1500));
+    private readonly RescanPolicy _policy = new(() => Environment.TickCount64, TimeSpan.FromSeconds(5));
     private readonly object _gate = new();
 
     private CancellationTokenSource? _scanCancel;
+    private Timer? _sessionWatch;
     private ScanResult? _scan; // null while a scan is running
     private IntPtr _target;
     private IconInfo? _appIcon;
@@ -44,8 +45,14 @@ internal sealed partial class MenuSearchPage : DynamicListPage
 
     public override IListItem[] GetItems()
     {
-        var rescan = _policy.ShouldRescan(TargetWindowResolver.Resolve, out var target);
-        Trace.Log($"GetItems rescan={rescan} target={target} query='{SearchText}'");
+        var visible = FocusGuard.IsPaletteVisible() || FocusGuard.CapturePaletteWindow() != IntPtr.Zero;
+        var rescan = _policy.ShouldRescan(TargetWindowResolver.Resolve, visible, out var target);
+        Trace.Log($"GetItems visible={visible} rescan={rescan} target={target} query='{SearchText}'");
+        if (visible)
+        {
+            WatchSession();
+        }
+
         if (rescan)
         {
             StartScan(target);
@@ -57,8 +64,30 @@ internal sealed partial class MenuSearchPage : DynamicListPage
     public override void UpdateSearchText(string oldSearch, string newSearch)
     {
         Trace.Log($"UpdateSearchText '{oldSearch}' -> '{newSearch}'");
-        _policy.NoteKeystroke();
         RaiseItemsChanged();
+    }
+
+    /// <summary>Polls until the palette is hidden, then ends the session so the next opening starts a new one.</summary>
+    private void WatchSession()
+    {
+        lock (_gate)
+        {
+            _sessionWatch ??= new Timer(_ =>
+            {
+                if (FocusGuard.IsPaletteVisible())
+                {
+                    return;
+                }
+
+                _policy.EndSession();
+                Trace.Log("session ended (palette hidden)");
+                lock (_gate)
+                {
+                    _sessionWatch?.Dispose();
+                    _sessionWatch = null;
+                }
+            }, null, 400, 300);
+        }
     }
 
     private void StartScan(IntPtr target)

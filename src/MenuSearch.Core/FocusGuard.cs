@@ -38,6 +38,50 @@ public static unsafe class FocusGuard
         return IntPtr.Zero;
     }
 
+    /// <summary>
+    /// True while the Command Palette window is shown (visible and not cloaked). Command Palette hides by cloaking its
+    /// window, so this is how a closed palette is told apart from an open one.
+    /// </summary>
+    public static bool IsPaletteVisible()
+    {
+        var processIds = new HashSet<uint>();
+        foreach (var process in Process.GetProcessesByName(CommandPaletteProcessName))
+        {
+            processIds.Add((uint)process.Id);
+            process.Dispose();
+        }
+
+        if (processIds.Count == 0)
+        {
+            return false;
+        }
+
+        var visible = false;
+        PInvoke.EnumWindows(
+            (hwnd, lParam) =>
+            {
+                uint processId;
+                _ = PInvoke.GetWindowThreadProcessId(hwnd, &processId);
+                if (!processIds.Contains(processId) || !PInvoke.IsWindowVisible(hwnd))
+                {
+                    return true;
+                }
+
+                var title = stackalloc char[64];
+                var length = PInvoke.GetWindowText(hwnd, title, 64);
+                if (new ReadOnlySpan<char>(title, length).SequenceEqual("Command Palette"))
+                {
+                    uint cloaked = 0;
+                    PInvoke.DwmGetWindowAttribute(hwnd, Windows.Win32.Graphics.Dwm.DWMWINDOWATTRIBUTE.DWMWA_CLOAKED, &cloaked, sizeof(uint));
+                    visible |= cloaked == 0;
+                }
+
+                return true;
+            },
+            0);
+        return visible;
+    }
+
     /// <summary>Best effort: makes <paramref name="window"/> the foreground window again. Returns whether it is now.</summary>
     public static bool Restore(IntPtr window)
     {

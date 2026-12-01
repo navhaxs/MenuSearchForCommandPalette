@@ -25,6 +25,16 @@ internal sealed partial class InvokeMenuCommand : InvokableCommand
         Name = "Run menu item";
     }
 
+    /// <summary>
+    /// Scanning can leave another window in front, and when the palette dismisses Windows hands focus to whatever is
+    /// next. Once the palette has gone, put the app the command ran in back in front.
+    /// </summary>
+    private void ReturnFocusToApp()
+    {
+        var window = _window;
+        _ = Task.Delay(150).ContinueWith(_ => Trace.Log($"focus returned to app={FocusGuard.Restore(window)}"), TaskScheduler.Default);
+    }
+
     public override ICommandResult Invoke()
     {
         Trace.Log($"Invoke start window={_window} path='{_command.DisplayPath}'");
@@ -32,10 +42,17 @@ internal sealed partial class InvokeMenuCommand : InvokableCommand
         if (!run.Wait(InvokeWait))
         {
             Trace.Log("Invoke still running after wait; dismissing");
+            ReturnFocusToApp();
             return CommandResult.Dismiss();
         }
 
         Trace.Log($"Invoke finished result={run.Result}");
-        return run.Result ? CommandResult.Dismiss() : CommandResult.ShowToast("Menu item no longer available");
+        if (!run.Result)
+        {
+            return CommandResult.ShowToast("Menu item no longer available");
+        }
+
+        ReturnFocusToApp();
+        return CommandResult.Dismiss();
     }
 }

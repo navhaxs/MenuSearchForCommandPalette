@@ -1,25 +1,18 @@
 namespace MenuSearch.Core;
 
 /// <summary>
-/// Decides when the menu page should scan the app behind Command Palette again. Command Palette gives no
-/// "page opened" signal, so the policy works from what it can see: which window is the target, how old the
-/// last scan is, and whether the user is typing. A scan finishing is never mistaken for a reopen.
+/// Decides when the menu page should scan the app behind Command Palette. One "session" is one opening of the palette:
+/// the target app is resolved once, when the session starts, and kept until the palette is hidden. Looking at the
+/// window order again mid-session is unreliable, because scanning some apps (UI Automation opening real popups)
+/// reshuffles it, and nothing is scanned while the palette is hidden (the host refreshes the page after a command runs).
 /// </summary>
-public sealed class RescanPolicy(Func<long> nowMilliseconds, TimeSpan staleAfter, TimeSpan idleGap)
+public sealed class RescanPolicy(Func<long> nowMilliseconds, TimeSpan staleAfter)
 {
     private readonly object _gate = new();
+    private bool _inSession;
     private IntPtr? _scannedTarget;
     private bool _scanning;
     private long _completedAt;
-    private long? _lastKeystroke;
-
-    public void NoteKeystroke()
-    {
-        lock (_gate)
-        {
-            _lastKeystroke = nowMilliseconds();
-        }
-    }
 
     public void NoteScanStarted(IntPtr target)
     {
@@ -39,45 +32,41 @@ public sealed class RescanPolicy(Func<long> nowMilliseconds, TimeSpan staleAfter
         }
     }
 
-    /// <summary>
-    /// True when a (new) scan should start. <paramref name="resolveTarget"/> is only called when needed
-    /// (never while the user is typing, unless nothing was scanned yet).
-    /// </summary>
-    public bool ShouldRescan(Func<IntPtr> resolveTarget, out IntPtr target)
+    /// <summary>Call when the palette has been hidden; the next visible call starts a new session.</summary>
+    public void EndSession()
     {
-        bool neverScanned;
-        bool typing;
-        bool scanning;
-        long completedAt;
-        IntPtr? scanned;
         lock (_gate)
         {
-            var now = nowMilliseconds();
-            neverScanned = _scannedTarget is null;
-            typing = _lastKeystroke is { } last && now - last <= (long)idleGap.TotalMilliseconds;
-            scanning = _scanning;
-            completedAt = _completedAt;
-            scanned = _scannedTarget;
+            _inSession = false;
         }
+    }
 
+    /// <summary>
+    /// True when a (new) scan should start for <paramref name="target"/>. <paramref name="resolveTarget"/> is only
+    /// called at the start of a session, never while the palette is hidden and never mid-session.
+    /// </summary>
+    public bool ShouldRescan(Func<IntPtr> resolveTarget, bool paletteVisible, out IntPtr target)
+    {
         target = IntPtr.Zero;
-        if (neverScanned)
+        lock (_gate)
         {
-            target = resolveTarget();
-            return true;
-        }
+            if (_inSession || !paletteVisible)
+            {
+                return false;
+            }
 
-        if (typing)
-        {
-            return false;
+            _inSession = true;
         }
 
         target = resolveTarget();
-        if (target != scanned)
+        lock (_gate)
         {
-            return true;
-        }
+            if (_scannedTarget is null || target != _scannedTarget)
+            {
+                return true;
+            }
 
-        return !scanning && nowMilliseconds() - completedAt > (long)staleAfter.TotalMilliseconds;
+            return !_scanning && nowMilliseconds() - _completedAt > (long)staleAfter.TotalMilliseconds;
+        }
     }
 }
