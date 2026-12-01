@@ -41,6 +41,8 @@ Run by hand against a real app (`RealAppManualTests`, msinfo32): the Win32 provi
 (File/Edit, with shortcut hints) in about 15 ms; the UIA provider returned none for it (correct: nothing
 readable), and the composite used the Win32 result.
 
+**Verified inside Command Palette by hand:** searching works, and Enter runs the command in Studio One (a Win32 app whose menus use `MNS_NOTIFYBYPOS`, so the item is invoked with `WM_MENUCOMMAND` by position instead of `WM_COMMAND` by id).
+
 **Not yet verified inside Command Palette itself** (needs a person at the palette; tick when checked):
 
 - [ ] Reload shows "Search Menu Items", and it opens.
