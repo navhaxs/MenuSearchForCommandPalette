@@ -28,14 +28,17 @@ internal sealed class TestMenuWindow : IDisposable
     private readonly List<uint> _commands = [];
     private readonly List<IntPtr> _popups = [];
     private readonly List<IntPtr> _uninit = [];
+    private readonly List<(uint Index, IntPtr Menu)> _menuCommands = [];
+    private readonly bool _notifyByPosition;
     private readonly Dictionary<uint, HMENU> _owners = [];
     private readonly object _lock = new();
     private readonly WNDPROC _wndProc;
     private Exception? _startupError;
 
-    private TestMenuWindow(MenuSpec[] spec)
+    private TestMenuWindow(MenuSpec[] spec, bool notifyByPosition)
     {
         _spec = spec;
+        _notifyByPosition = notifyByPosition;
         _wndProc = WndProc;
         _thread = new Thread(Run) { IsBackground = true, Name = "TestMenuWindow" };
     }
@@ -70,9 +73,23 @@ internal sealed class TestMenuWindow : IDisposable
         }
     }
 
-    public static TestMenuWindow Create(params MenuSpec[] top)
+    /// <summary>WM_MENUCOMMAND messages received (item position, containing menu), as sent by MNS_NOTIFYBYPOS menus.</summary>
+    public IReadOnlyList<(uint Index, IntPtr Menu)> MenuCommandMessagesReceived
     {
-        var window = new TestMenuWindow(top);
+        get { lock (_lock) { return _menuCommands.ToArray(); } }
+    }
+
+    /// <summary>The popup (submenu) handle that directly contains the item with this command id.</summary>
+    public unsafe IntPtr ContainingMenuOf(uint id) => (IntPtr)_owners[id].Value;
+
+    public static TestMenuWindow Create(params MenuSpec[] top) => Start(top, notifyByPosition: false);
+
+    /// <summary>Like <see cref="Create"/>, but every menu has MNS_NOTIFYBYPOS (as Studio One does).</summary>
+    public static TestMenuWindow CreateNotifyByPosition(params MenuSpec[] top) => Start(top, notifyByPosition: true);
+
+    private static TestMenuWindow Start(MenuSpec[] top, bool notifyByPosition)
+    {
+        var window = new TestMenuWindow(top, notifyByPosition);
         window._thread.Start();
         window._ready.Wait();
         if (window._startupError is not null)
@@ -138,7 +155,19 @@ internal sealed class TestMenuWindow : IDisposable
 
                 if (_spec.Length > 0)
                 {
-                    PInvoke.SetMenu(hwnd, Build(_spec, isBar: true));
+                    var bar = Build(_spec, isBar: true);
+                    if (_notifyByPosition)
+                    {
+                        var style = new MENUINFO
+                        {
+                            cbSize = (uint)System.Runtime.InteropServices.Marshal.SizeOf<MENUINFO>(),
+                            fMask = MENUINFO_MASK.MIM_STYLE | MENUINFO_MASK.MIM_APPLYTOSUBMENUS,
+                            dwStyle = MENUINFO_STYLE.MNS_NOTIFYBYPOS,
+                        };
+                        PInvoke.SetMenuInfo(bar, &style);
+                    }
+
+                    PInvoke.SetMenu(hwnd, bar);
                 }
 
                 Hwnd = hwnd;
@@ -209,6 +238,9 @@ internal sealed class TestMenuWindow : IDisposable
                 break;
             case PInvoke.WM_INITMENUPOPUP:
                 lock (_lock) { _popups.Add((IntPtr)wParam.Value); }
+                break;
+            case PInvoke.WM_MENUCOMMAND:
+                lock (_lock) { _menuCommands.Add(((uint)wParam.Value, (IntPtr)lParam.Value)); }
                 break;
             case PInvoke.WM_UNINITMENUPOPUP:
                 lock (_lock) { _uninit.Add((IntPtr)wParam.Value); }

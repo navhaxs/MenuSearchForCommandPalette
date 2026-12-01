@@ -22,7 +22,13 @@ public sealed unsafe class Win32MenuProvider : IMenuProvider
         _populateSubmenus = populateSubmenus;
     }
 
-    private readonly record struct Entry(string[] Path, uint Id, string? Shortcut);
+    /// <param name="Menu">Handle of the menu directly containing the item.</param>
+    /// <param name="Index">Zero-based position of the item in <paramref name="Menu"/>.</param>
+    /// <param name="NotifyByPosition">
+    /// The menu has MNS_NOTIFYBYPOS: choosing an item sends WM_MENUCOMMAND (position + menu), not WM_COMMAND (id).
+    /// Ids in such menus are not reliable (some apps restart them at 1 in every submenu).
+    /// </param>
+    private readonly record struct Entry(string[] Path, uint Id, string? Shortcut, nint Menu, uint Index, bool NotifyByPosition);
 
     public IReadOnlyList<MenuCommand> GetCommands(IntPtr hwnd, CancellationToken ct)
     {
@@ -52,14 +58,32 @@ public sealed unsafe class Win32MenuProvider : IMenuProvider
             return false;
         }
 
-        var stillThere = Read(window, CancellationToken.None)
-            .Any(current => current.Id == scanned.Id && current.Path.AsSpan().SequenceEqual(scanned.Path));
-        return stillThere && PInvoke.PostMessage(window, PInvoke.WM_COMMAND, (nuint)(scanned.Id & 0xFFFF), 0);
+        // Use the freshly read entry: menu handles and positions are only valid for the menu as it is now.
+        var entries = Read(window, CancellationToken.None);
+        var found = entries.FindIndex(current =>
+            current.Path.AsSpan().SequenceEqual(scanned.Path)
+            && (current.NotifyByPosition ? current.Index == scanned.Index : current.Id == scanned.Id));
+        if (found < 0)
+        {
+            return false;
+        }
+
+        var target = entries[found];
+        return target.NotifyByPosition
+            ? PInvoke.PostMessage(window, PInvoke.WM_MENUCOMMAND, target.Index, target.Menu)
+            : PInvoke.PostMessage(window, PInvoke.WM_COMMAND, (nuint)(target.Id & 0xFFFF), 0);
+    }
+
+    private static bool NotifiesByPosition(HMENU menu)
+    {
+        var info = new MENUINFO { cbSize = (uint)sizeof(MENUINFO), fMask = MENUINFO_MASK.MIM_STYLE };
+        return PInvoke.GetMenuInfo(menu, &info) && (info.dwStyle & MENUINFO_STYLE.MNS_NOTIFYBYPOS) != 0;
     }
 
     private void Walk(HWND window, HMENU menu, List<string> path, List<Entry> results, CancellationToken ct)
     {
         var count = PInvoke.GetMenuItemCount(menu);
+        var byPosition = NotifiesByPosition(menu);
         for (uint index = 0; index < count; index++)
         {
             ct.ThrowIfCancellationRequested();
@@ -128,7 +152,7 @@ public sealed unsafe class Win32MenuProvider : IMenuProvider
                 continue;
             }
 
-            results.Add(new Entry([.. path, label], info.wID, shortcut));
+            results.Add(new Entry([.. path, label], info.wID, shortcut, (nint)menu.Value, index, byPosition));
         }
     }
 

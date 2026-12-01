@@ -164,4 +164,40 @@ public class Win32MenuProviderTests
         Assert.NotEmpty(window.UninitMenuPopupReceived);
         Assert.Equal(window.InitMenuPopupReceived, window.UninitMenuPopupReceived);
     }
+
+    [Fact]
+    public void Invoke_sends_WM_MENUCOMMAND_with_position_for_notify_by_position_menus()
+    {
+        using var window = TestMenuWindow.CreateNotifyByPosition(
+            new MenuSpec("File", Children: [new MenuSpec("Open", 1), new MenuSpec("Save", 2)]));
+        var save = Read(window).Single(c => c.Path[^1] == "Save");
+
+        var result = save.Invoke();
+
+        Assert.True(result);
+        var deadline = DateTime.UtcNow.AddSeconds(1);
+        while (window.MenuCommandMessagesReceived.Count == 0 && DateTime.UtcNow < deadline)
+        {
+            Thread.Sleep(10);
+        }
+
+        var message = Assert.Single(window.MenuCommandMessagesReceived);
+        Assert.Equal(1u, message.Index); // Save is the second item of its menu
+        Assert.Equal(window.ContainingMenuOf(2), message.Menu);
+        Assert.Empty(window.CommandsReceived); // no WM_COMMAND for by-position menus
+    }
+
+    [Fact]
+    public void Notify_by_position_invoke_returns_false_when_item_was_disabled_after_scan()
+    {
+        using var window = TestMenuWindow.CreateNotifyByPosition(
+            new MenuSpec("File", Children: [new MenuSpec("Open", 1), new MenuSpec("Save", 2)]));
+        var save = Read(window).Single(c => c.Path[^1] == "Save");
+
+        window.DisableItem(2);
+
+        Assert.False(save.Invoke());
+        Thread.Sleep(150);
+        Assert.Empty(window.MenuCommandMessagesReceived);
+    }
 }

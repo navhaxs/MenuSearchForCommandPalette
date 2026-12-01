@@ -27,12 +27,15 @@ internal sealed partial class InvokeMenuCommand : InvokableCommand
 
     public override ICommandResult Invoke()
     {
+        Trace.Log($"Invoke start window={_window} path='{_command.DisplayPath}'");
         var run = Task.Run(() => MenuInvoker.Invoke(_window, _command));
         if (!run.Wait(InvokeWait))
         {
+            Trace.Log("Invoke still running after wait; dismissing");
             return CommandResult.Dismiss();
         }
 
+        Trace.Log($"Invoke finished result={run.Result}");
         return run.Result ? CommandResult.Dismiss() : CommandResult.ShowToast("Menu item no longer available");
     }
 }
