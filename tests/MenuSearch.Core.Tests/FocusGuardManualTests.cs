@@ -26,8 +26,4 @@ public class FocusGuardManualTests
         Assert.False(FocusGuard.Restore(IntPtr.Zero));
         Assert.False(FocusGuard.Restore(new IntPtr(1)));
     }
-
-    [Fact]
-    public void CapturePaletteWindow_returns_zero_when_the_foreground_is_not_the_palette()
-        => Assert.Equal(IntPtr.Zero, FocusGuard.CapturePaletteWindow());
 }

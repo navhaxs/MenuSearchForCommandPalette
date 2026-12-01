@@ -79,7 +79,12 @@ internal sealed partial class MenuSearchPage : DynamicListPage
                     return;
                 }
 
-                _policy.EndSession();
+                // Ignored while our own scan runs (it makes the palette hide); the timer keeps polling until it takes effect.
+                if (!_policy.EndSession())
+                {
+                    return;
+                }
+
                 Trace.Log("session ended (palette hidden)");
                 lock (_gate)
                 {

@@ -32,12 +32,22 @@ public sealed class RescanPolicy(Func<long> nowMilliseconds, TimeSpan staleAfter
         }
     }
 
-    /// <summary>Call when the palette has been hidden; the next visible call starts a new session.</summary>
-    public void EndSession()
+    /// <summary>
+    /// Call when the palette has been hidden; the next visible call starts a new session. Ignored (returns false)
+    /// while a scan is running: scanning some apps takes focus and makes the palette hide itself, which is not the
+    /// user closing it. Call again after the scan.
+    /// </summary>
+    public bool EndSession()
     {
         lock (_gate)
         {
+            if (_scanning)
+            {
+                return false;
+            }
+
             _inSession = false;
+            return true;
         }
     }
 

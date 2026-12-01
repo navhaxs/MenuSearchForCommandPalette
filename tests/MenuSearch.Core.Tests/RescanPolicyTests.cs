@@ -56,7 +56,7 @@ public class RescanPolicyTests
         policy.ShouldRescan(() => AppA, paletteVisible: true, out _);
         policy.NoteScanStarted(AppA);
         policy.NoteScanCompleted();
-        policy.EndSession();
+        Assert.True(policy.EndSession());
         Advance(60);
 
         Assert.False(policy.ShouldRescan(() => AppA, paletteVisible: false, out _));
@@ -103,14 +103,30 @@ public class RescanPolicyTests
     }
 
     [Fact]
-    public void A_new_session_while_a_scan_is_still_running_for_the_same_target_does_not_start_another()
+    public void Ending_the_session_is_ignored_while_a_scan_runs_because_the_scan_itself_hides_the_palette()
     {
         var policy = Policy();
         policy.ShouldRescan(() => AppA, paletteVisible: true, out _);
         policy.NoteScanStarted(AppA);
-        policy.EndSession();
-        Advance(10);
 
-        Assert.False(policy.ShouldRescan(() => AppA, paletteVisible: true, out _));
+        Assert.False(policy.EndSession());
+
+        // Still the same session: the target is not looked up again, even though the palette "reappears".
+        var resolved = false;
+        Assert.False(policy.ShouldRescan(() => { resolved = true; return AppB; }, paletteVisible: true, out _));
+        Assert.False(resolved);
+    }
+
+    [Fact]
+    public void The_session_can_end_once_the_scan_is_complete()
+    {
+        var policy = Policy();
+        policy.ShouldRescan(() => AppA, paletteVisible: true, out _);
+        policy.NoteScanStarted(AppA);
+        policy.NoteScanCompleted();
+
+        Assert.True(policy.EndSession());
+        Assert.True(policy.ShouldRescan(() => AppB, paletteVisible: true, out var target));
+        Assert.Equal(AppB, target);
     }
 }
