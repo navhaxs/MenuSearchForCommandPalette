@@ -6,3 +6,17 @@ PostMessage
 IsWindow
 WM_COMMAND
 WM_INITMENUPOPUP
+EnumWindows
+GetWindowThreadProcessId
+IsWindowVisible
+GetWindowText
+GetClassName
+GetWindowLong
+DwmGetWindowAttribute
+OpenProcess
+OpenProcessToken
+GetTokenInformation
+GetCurrentProcess
+CloseHandle
+TOKEN_ELEVATION
+WINDOW_EX_STYLE

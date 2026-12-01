@@ -1,0 +1,97 @@
+using System.Diagnostics;
+using Windows.Win32;
+using Windows.Win32.Foundation;
+using Windows.Win32.Graphics.Dwm;
+using Windows.Win32.UI.WindowsAndMessaging;
+
+namespace MenuSearch.Core;
+
+public sealed record WindowInfo(
+    IntPtr Hwnd,
+    uint ProcessId,
+    string ClassName,
+    string Title,
+    bool IsVisible,
+    bool IsCloaked,
+    bool IsToolWindow);
+
+/// <summary>
+/// Finds the window the user was in before Command Palette opened: the first qualifying window in
+/// z-order, skipping Command Palette's own process and the extension's own process.
+/// </summary>
+public static unsafe class TargetWindowResolver
+{
+    private const string CommandPaletteProcessName = "Microsoft.CmdPal.UI";
+
+    private static readonly HashSet<string> ShellClasses = ["Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Progman", "WorkerW"];
+
+    /// <summary>Pure selection logic: first window that is a normal, visible, titled, non-shell window of a non-excluded process.</summary>
+    public static IntPtr Pick(IEnumerable<WindowInfo> zOrderTopFirst, ISet<uint> excludedProcessIds)
+    {
+        foreach (var window in zOrderTopFirst)
+        {
+            if (excludedProcessIds.Contains(window.ProcessId)
+                || !window.IsVisible
+                || window.IsCloaked
+                || window.IsToolWindow
+                || window.Title.Length == 0
+                || ShellClasses.Contains(window.ClassName))
+            {
+                continue;
+            }
+
+            return window.Hwnd;
+        }
+
+        return IntPtr.Zero;
+    }
+
+    /// <summary>Enumerates real top-level windows in z-order and picks the target. Returns <see cref="IntPtr.Zero"/> if none.</summary>
+    public static IntPtr Resolve()
+    {
+        var excluded = new HashSet<uint> { (uint)Environment.ProcessId };
+        foreach (var process in Process.GetProcessesByName(CommandPaletteProcessName))
+        {
+            excluded.Add((uint)process.Id);
+            process.Dispose();
+        }
+
+        var windows = new List<WindowInfo>();
+        PInvoke.EnumWindows(
+            (hwnd, _) =>
+            {
+                windows.Add(Describe(hwnd));
+                return true;
+            },
+            0);
+
+        return Pick(windows, excluded);
+    }
+
+    private static WindowInfo Describe(HWND hwnd)
+    {
+        uint processId;
+        _ = PInvoke.GetWindowThreadProcessId(hwnd, &processId);
+
+        var className = ReadString(hwnd, className: true);
+        var title = ReadString(hwnd, className: false);
+
+        uint cloaked = 0;
+        PInvoke.DwmGetWindowAttribute(hwnd, DWMWINDOWATTRIBUTE.DWMWA_CLOAKED, &cloaked, sizeof(uint));
+
+        var exStyle = (uint)PInvoke.GetWindowLong(hwnd, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE);
+        var isTool = (exStyle & (uint)WINDOW_EX_STYLE.WS_EX_TOOLWINDOW) != 0;
+
+        return new WindowInfo(hwnd, processId, className, title, PInvoke.IsWindowVisible(hwnd), cloaked != 0, isTool);
+    }
+
+    private static string ReadString(HWND hwnd, bool className)
+    {
+        const int Capacity = 256;
+        var buffer = stackalloc char[Capacity];
+        var length = className
+            ? PInvoke.GetClassName(hwnd, buffer, Capacity)
+            : PInvoke.GetWindowText(hwnd, buffer, Capacity);
+        return length > 0 ? new string(buffer, 0, length) : string.Empty;
+    }
+}
