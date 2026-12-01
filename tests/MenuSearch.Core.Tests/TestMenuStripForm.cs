@@ -58,6 +58,18 @@ internal sealed class TestMenuStripForm : IDisposable
     public bool IsDropDownOpen(string topText)
         => (bool)_form!.Invoke(() => _form.MainMenuStrip!.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == topText).DropDown.Visible);
 
+    /// <summary>Waits (up to the timeout) for the top-level menu's dropdown to close; a UIA collapse lands asynchronously.</summary>
+    public bool WaitForDropDownClosed(string topText, TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline && IsDropDownOpen(topText))
+        {
+            Thread.Sleep(20);
+        }
+
+        return !IsDropDownOpen(topText);
+    }
+
     public void Dispose()
     {
         if (_form is { IsDisposed: false } form)

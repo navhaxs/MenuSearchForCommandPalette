@@ -32,3 +32,8 @@ MENUINFO
 WM_MENUCOMMAND
 QueryFullProcessImageName
 PROCESS_NAME_FORMAT
+GetForegroundWindow
+SwitchToThisWindow
+keybd_event
+VIRTUAL_KEY
+KEYBD_EVENT_FLAGS

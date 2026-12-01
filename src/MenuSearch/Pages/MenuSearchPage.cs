@@ -73,6 +73,10 @@ internal sealed partial class MenuSearchPage : DynamicListPage
 
         _policy.NoteScanStarted(target);
         IsLoading = true;
+
+        // Reading some apps' menus (UI Automation opening real popups) activates them and takes keyboard focus away
+        // from the palette. Remember the palette now and give focus back when the scan ends.
+        var palette = FocusGuard.CapturePaletteWindow();
         _ = Task.Run(() =>
         {
             ScanResult result;
@@ -88,6 +92,11 @@ internal sealed partial class MenuSearchPage : DynamicListPage
             {
                 Trace.Log($"scan failed: {ex}");
                 result = new ScanResult(ScanStatus.NoMenus, []);
+            }
+            finally
+            {
+                var restored = FocusGuard.Restore(palette);
+                Trace.Log($"palette={palette} foreground-restored={restored}");
             }
 
             var exe = AppIcon.GetExecutablePath(target);
@@ -127,7 +136,7 @@ internal sealed partial class MenuSearchPage : DynamicListPage
 
         if (scan is null)
         {
-            return [];
+            return [new ListItem(new NoOpCommand()) { Title = "Reading this app's menus..." }];
         }
 
         if (scan.Status != ScanStatus.Ok)

@@ -83,7 +83,7 @@ public class UiaMenuProviderTests
         form.RemoveItem("File", "Open");
 
         Assert.False(open.Invoke());
-        Assert.False(form.IsDropDownOpen("File"));
+        Assert.True(form.WaitForDropDownClosed("File", TimeSpan.FromSeconds(2)));
     }
 
     [Fact]
@@ -94,6 +94,6 @@ public class UiaMenuProviderTests
 
         Read(form);
 
-        Assert.False(form.IsDropDownOpen("File"));
+        Assert.True(form.WaitForDropDownClosed("File", TimeSpan.FromSeconds(2)));
     }
 }
