@@ -82,6 +82,40 @@ public static unsafe class FocusGuard
         return visible;
     }
 
+    /// <summary>
+    /// Whether to bring <paramref name="app"/> to the front: not when it already is, and not when the front window is
+    /// another window of the same app (for example an About dialog the command just opened), which must keep focus.
+    /// </summary>
+    public static bool ShouldRestore(IntPtr foreground, IntPtr app, Func<IntPtr, uint> processIdOf)
+    {
+        if (app == IntPtr.Zero || foreground == app)
+        {
+            return false;
+        }
+
+        if (foreground == IntPtr.Zero)
+        {
+            return true;
+        }
+
+        var frontProcess = processIdOf(foreground);
+        return frontProcess == 0 || frontProcess != processIdOf(app);
+    }
+
+    /// <summary>After a command ran: bring the app back to the front unless it, or a dialog it opened, already is.</summary>
+    public static bool RestoreToApp(IntPtr app)
+    {
+        var foreground = (IntPtr)PInvoke.GetForegroundWindow().Value;
+        return !ShouldRestore(foreground, app, ProcessIdOf) || Restore(app);
+    }
+
+    private static uint ProcessIdOf(IntPtr window)
+    {
+        uint processId;
+        _ = PInvoke.GetWindowThreadProcessId(new HWND(window), &processId);
+        return processId;
+    }
+
     /// <summary>Best effort: makes <paramref name="window"/> the foreground window again. Returns whether it is now.</summary>
     public static bool Restore(IntPtr window)
     {

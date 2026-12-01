@@ -56,7 +56,7 @@ internal sealed partial class ScanMenusCommand : InvokableCommand
 
         // The scan makes the palette hide and can leave another window in front: put the app back in front.
         var window = _window;
-        _ = Task.Delay(150).ContinueWith(_ => Trace.Log($"focus returned to app={FocusGuard.Restore(window)}"), TaskScheduler.Default);
+        _ = Task.Delay(150).ContinueWith(_ => Trace.Log($"focus returned to app={FocusGuard.RestoreToApp(window)}"), TaskScheduler.Default);
 
         return CommandResult.ShowToast(count == 0
             ? $"{_appName} exposes no menus to read"

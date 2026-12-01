@@ -32,7 +32,7 @@ internal sealed partial class InvokeMenuCommand : InvokableCommand
     private void ReturnFocusToApp()
     {
         var window = _window;
-        _ = Task.Delay(150).ContinueWith(_ => Trace.Log($"focus returned to app={FocusGuard.Restore(window)}"), TaskScheduler.Default);
+        _ = Task.Delay(150).ContinueWith(_ => Trace.Log($"focus returned to app={FocusGuard.RestoreToApp(window)}"), TaskScheduler.Default);
     }
 
     public override ICommandResult Invoke()
