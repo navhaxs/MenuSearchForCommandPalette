@@ -129,4 +129,19 @@ public class RescanPolicyTests
         Assert.True(policy.ShouldRescan(() => AppB, paletteVisible: true, out var target));
         Assert.Equal(AppB, target);
     }
+
+    [Fact]
+    public void Invalidate_forgets_the_scan_so_the_next_session_rescans_even_a_fresh_one()
+    {
+        var policy = Policy();
+        policy.ShouldRescan(() => AppA, paletteVisible: true, out _);
+        policy.NoteScanStarted(AppA);
+        policy.NoteScanCompleted();
+        policy.EndSession();
+        Advance(1);
+
+        policy.Invalidate();
+
+        Assert.True(policy.ShouldRescan(() => AppA, paletteVisible: true, out _));
+    }
 }

@@ -7,14 +7,20 @@ you were just using ("File > Save As...", "Edit > Find..."). The command runs in
 
 1. **Target window:** the first normal window in z-order that is not Command Palette or this extension.
 2. **Win32 menu first:** reads the window's classic menu bar directly (fast, nothing opens on screen).
-3. **UIA fallback:** if the window has no Win32 menu bar, walks its UI Automation menu bar (WPF, WinForms
-   `MenuStrip`, ...). Submenus are expanded to be read, which can be visible, then collapsed.
+3. **UI Automation, only when you ask:** if the window has no Win32 menu bar (WPF, WinForms `MenuStrip`, Qt apps
+   such as DaVinci Resolve, ...), nothing is opened automatically. The list shows one row, "Scan <app> menus".
+   Choosing it reads the menus through UI Automation, which opens each menu briefly (Qt apps show real popups, take
+   focus, and Command Palette hides itself, so the palette closes), then saves them in
+   `%LOCALAPPDATA%\MenuSearch\menus` (one file per app, tied to the executable's last-write time, so an updated app is
+   scanned again). Later openings use the saved menus with no flashing, and a "Refresh <app> menus" row at the end of
+   the list scans again. Running a saved command opens its menu briefly to click the item.
 4. Each result row shows the target app's icon. It is cached as a PNG per app in `%LOCALAPPDATA%\MenuSearch\icons` and every row points at that file (one shared in-memory stream left some rows blank).
 5. Fuzzy match on the full path (`Menu > Submenu > Item`); shortcut hints shown as tags; the list shows
    the best 500 matches.
 
 Not supported yet: apps that expose no menu (Office ribbon, Chrome, Firefox, most Electron apps),
-administrator-elevated apps (a message is shown), curated per-app menus, caching.
+administrator-elevated apps (a message is shown), curated per-app menus. Saved UI Automation menus can go out of
+date (use "Refresh menus"); only enabled items are saved.
 
 ## Build, install, reload
 

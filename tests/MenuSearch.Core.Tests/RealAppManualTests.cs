@@ -27,7 +27,7 @@ public class RealAppManualTests(ITestOutputHelper output)
             sw.Restart();
             var uia = new UiaMenuProvider().GetCommands(hwnd, CancellationToken.None);
             output.WriteLine($"REAL uia count={uia.Count} in {sw.ElapsedMilliseconds}ms; first: {string.Join(" | ", uia.Take(6).Select(c => c.DisplayPath))}");
-            var scan = MenuScanner.Scan(hwnd, new CompositeMenuProvider(new Win32MenuProvider(), new UiaMenuProvider()), CancellationToken.None);
+            var scan = MenuScanner.Scan(hwnd, new Win32MenuProvider(), CancellationToken.None);
             output.WriteLine($"REAL composite status={scan.Status} count={scan.Commands.Count}");
         }
         finally

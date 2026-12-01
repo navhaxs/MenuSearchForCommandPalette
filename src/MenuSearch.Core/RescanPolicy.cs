@@ -32,6 +32,15 @@ public sealed class RescanPolicy(Func<long> nowMilliseconds, TimeSpan staleAfter
         }
     }
 
+    /// <summary>Forgets what was scanned, so the next session scans again even if the last scan is recent.</summary>
+    public void Invalidate()
+    {
+        lock (_gate)
+        {
+            _scannedTarget = null;
+        }
+    }
+
     /// <summary>
     /// Call when the palette has been hidden; the next visible call starts a new session. Ignored (returns false)
     /// while a scan is running: scanning some apps takes focus and makes the palette hide itself, which is not the

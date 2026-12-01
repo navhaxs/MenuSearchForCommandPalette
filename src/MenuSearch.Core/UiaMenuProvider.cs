@@ -12,9 +12,9 @@ namespace MenuSearch.Core;
 /// MenuBar. Submenus are expanded to be read (this can be visible in the target app) and collapsed afterwards.
 /// Invoking re-resolves the item by its path, so a changed menu can never run the wrong command.
 /// </summary>
-public sealed class UiaMenuProvider : IMenuProvider
+public sealed class UiaMenuProvider(TimeSpan? scanBudget = null) : IMenuProvider
 {
-    private static readonly TimeSpan ScanBudget = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan DefaultScanBudget = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan ExpandWait = TimeSpan.FromMilliseconds(300);
 
     public IReadOnlyList<MenuCommand> GetCommands(IntPtr hwnd, CancellationToken ct)
@@ -29,7 +29,7 @@ public sealed class UiaMenuProvider : IMenuProvider
                 return results;
             }
 
-            Walk(hwnd, bar, [], results, Stopwatch.StartNew(), ct);
+            Walk(hwnd, bar, [], results, Stopwatch.StartNew(), scanBudget ?? DefaultScanBudget, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -40,6 +40,13 @@ public sealed class UiaMenuProvider : IMenuProvider
     }
 
     /// <summary>The app's menu bar, not the title bar's system-menu bar.</summary>
+    /// <summary>A command for a remembered menu path, bound to <paramref name="hwnd"/>; it is looked up again when run.</summary>
+    public static MenuCommand CreateCommand(IntPtr hwnd, IReadOnlyList<string> path, string? shortcut)
+    {
+        var fullPath = path.ToArray();
+        return new MenuCommand(fullPath, shortcut, () => InvokeByPath(hwnd, fullPath));
+    }
+
     private static AutomationElement? FindMenuBar(AutomationElement window)
         => window.FindFirstDescendant(cf => cf.ByControlType(ControlType.MenuBar).And(cf.ByAutomationId("SystemMenuBar").Not()));
 
@@ -66,12 +73,12 @@ public sealed class UiaMenuProvider : IMenuProvider
         return [.. items];
     }
 
-    private static void Walk(IntPtr hwnd, AutomationElement parent, List<string> path, List<MenuCommand> results, Stopwatch clock, CancellationToken ct)
+    private static void Walk(IntPtr hwnd, AutomationElement parent, List<string> path, List<MenuCommand> results, Stopwatch clock, TimeSpan budget, CancellationToken ct)
     {
         foreach (var item in MenuItems(parent))
         {
             ct.ThrowIfCancellationRequested();
-            if (clock.Elapsed > ScanBudget)
+            if (clock.Elapsed > budget)
             {
                 return;
             }
@@ -94,7 +101,7 @@ public sealed class UiaMenuProvider : IMenuProvider
                 path.Add(label);
                 if (children.Length > 0)
                 {
-                    Walk(hwnd, item, path, results, clock, ct);
+                    Walk(hwnd, item, path, results, clock, budget, ct);
                 }
                 else if (item.Patterns.Invoke.IsSupported && !item.Patterns.ExpandCollapse.IsSupported)
                 {

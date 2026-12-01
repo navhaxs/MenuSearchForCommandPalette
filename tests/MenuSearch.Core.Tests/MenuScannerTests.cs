@@ -2,7 +2,7 @@ using Xunit;
 
 namespace MenuSearch.Core.Tests;
 
-public class CompositeMenuProviderTests
+public class MenuScannerTests
 {
     private sealed class FakeProvider(params MenuCommand[] commands) : IMenuProvider
     {
@@ -18,31 +18,6 @@ public class CompositeMenuProviderTests
     private static MenuCommand Command(string name, bool result = true) => new([name], null, () => result);
 
     private static readonly IntPtr SomeWindow = new(42);
-
-    [Fact]
-    public void Uses_fallback_only_when_primary_is_empty()
-    {
-        var primary = new FakeProvider();
-        var fallback = new FakeProvider(Command("from-fallback"));
-
-        var commands = new CompositeMenuProvider(primary, fallback).GetCommands(SomeWindow, CancellationToken.None);
-
-        Assert.Equal("from-fallback", Assert.Single(commands).Path[0]);
-        Assert.Equal(1, primary.Calls);
-        Assert.Equal(1, fallback.Calls);
-    }
-
-    [Fact]
-    public void Never_calls_fallback_when_primary_has_items()
-    {
-        var primary = new FakeProvider(Command("from-primary"));
-        var fallback = new FakeProvider(Command("from-fallback"));
-
-        var commands = new CompositeMenuProvider(primary, fallback).GetCommands(SomeWindow, CancellationToken.None);
-
-        Assert.Equal("from-primary", Assert.Single(commands).Path[0]);
-        Assert.Equal(0, fallback.Calls);
-    }
 
     [Fact]
     public void Scan_reports_NoWindow_for_zero_handle_without_calling_provider()

@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -22,10 +23,19 @@ internal sealed partial class MenuSearchPage : DynamicListPage
 
     private const string DefaultPlaceholder = "Search menu items in the active app";
 
-    private readonly IMenuProvider _provider = new CompositeMenuProvider(new Win32MenuProvider(), new UiaMenuProvider());
+    private static readonly string LocalData = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "MenuSearch");
 
-    // Command Palette gives no "page opened" signal, so rescans follow the window behind the palette, the age of the
-    // last scan, and whether the user is typing (see RescanPolicy).
+    private static readonly string IconCacheDirectory = Path.Combine(LocalData, "icons");
+
+    // Classic Win32 menus are read silently on every opening. Anything else would have to be opened on screen (UI
+    // Automation), which the user must ask for; the result is kept in this cache.
+    private readonly IMenuProvider _win32 = new Win32MenuProvider();
+    private readonly MenuCache _menuCache = new(Path.Combine(LocalData, "menus"));
+
+    // Command Palette gives no "page opened" signal, so rescans follow the window behind the palette and the age of
+    // the last scan (see RescanPolicy).
     private readonly RescanPolicy _policy = new(() => Environment.TickCount64, TimeSpan.FromSeconds(5));
     private readonly object _gate = new();
 
@@ -33,6 +43,8 @@ internal sealed partial class MenuSearchPage : DynamicListPage
     private Timer? _sessionWatch;
     private ScanResult? _scan; // null while a scan is running
     private IntPtr _target;
+    private string? _exe;
+    private string? _appName;
     private IconInfo? _appIcon;
 
     public MenuSearchPage()
@@ -79,7 +91,7 @@ internal sealed partial class MenuSearchPage : DynamicListPage
                     return;
                 }
 
-                // Ignored while our own scan runs (it makes the palette hide); the timer keeps polling until it takes effect.
+                // Ignored while a scan runs; the timer keeps polling until it takes effect.
                 if (!_policy.EndSession())
                 {
                     return;
@@ -107,17 +119,14 @@ internal sealed partial class MenuSearchPage : DynamicListPage
 
         _policy.NoteScanStarted(target);
         IsLoading = true;
-
-        // Reading some apps' menus (UI Automation opening real popups) activates them and takes keyboard focus away
-        // from the palette. Remember the palette now and give focus back when the scan ends.
-        var palette = FocusGuard.CapturePaletteWindow();
-        Trace.Log($"scan start target={target} palette={palette}");
+        Trace.Log($"scan start target={target}");
         _ = Task.Run(() =>
         {
+            var exe = AppIcon.GetExecutablePath(target);
             ScanResult result;
             try
             {
-                result = MenuScanner.Scan(target, _provider, cancel.Token);
+                result = MenuScanner.ScanQuick(target, _win32, _menuCache, _ => exe, cancel.Token);
             }
             catch (OperationCanceledException)
             {
@@ -128,13 +137,7 @@ internal sealed partial class MenuSearchPage : DynamicListPage
                 Trace.Log($"scan failed: {ex}");
                 result = new ScanResult(ScanStatus.NoMenus, []);
             }
-            finally
-            {
-                var restored = FocusGuard.Restore(palette);
-                Trace.Log($"palette={palette} foreground-restored={restored}");
-            }
 
-            var exe = AppIcon.GetExecutablePath(target);
             var appIcon = LoadAppIcon(exe);
             var appName = exe is null ? null : AppName.FromExecutable(exe);
             lock (_gate)
@@ -146,12 +149,14 @@ internal sealed partial class MenuSearchPage : DynamicListPage
 
                 _target = target;
                 _scan = result;
+                _exe = exe;
+                _appName = appName;
                 _appIcon = appIcon;
             }
 
             PlaceholderText = appName is null ? DefaultPlaceholder : $"Search {appName} menus";
             _policy.NoteScanCompleted();
-            Trace.Log($"scan done status={result.Status} commands={result.Commands.Count}");
+            Trace.Log($"scan done status={result.Status} source={result.Source} commands={result.Commands.Count}");
             IsLoading = false;
             RaiseItemsChanged();
         });
@@ -161,11 +166,15 @@ internal sealed partial class MenuSearchPage : DynamicListPage
     {
         ScanResult? scan;
         IntPtr target;
+        string? exe;
+        string? appName;
         IconInfo? appIcon;
         lock (_gate)
         {
             scan = _scan;
             target = _target;
+            exe = _exe;
+            appName = _appName;
             appIcon = _appIcon;
         }
 
@@ -174,34 +183,75 @@ internal sealed partial class MenuSearchPage : DynamicListPage
             return [new ListItem(new NoOpCommand()) { Title = "Reading this app's menus..." }];
         }
 
-        if (scan.Status != ScanStatus.Ok)
+        var items = new List<IListItem>();
+        var name = appName ?? "this app";
+
+        if (scan.Status == ScanStatus.NeedsScan && exe is not null)
         {
-            return [new ListItem(new NoOpCommand()) { Title = StatusMessage(scan.Status) }];
+            items.Add(ScanRow(
+                target,
+                exe,
+                name,
+                appIcon,
+                $"Scan {name} menus",
+                "Its menus can only be read by opening them. The palette closes while they flash open once; the result is saved."));
+            return [.. items];
         }
 
-        return MenuFilter.Apply(scan.Commands, SearchText, MaxResults)
-            .Select(command =>
-            {
-                var item = new ListItem(new InvokeMenuCommand(target, command))
-                {
-                    Title = command.Path[^1],
-                    Subtitle = command.DisplayPath,
-                    Tags = command.Shortcut is { } shortcut ? [new Tag(shortcut)] : [],
-                };
-                if (appIcon is not null)
-                {
-                    item.Icon = appIcon;
-                }
+        if (scan.Status == ScanStatus.Ok)
+        {
+            items.AddRange(MenuFilter.Apply(scan.Commands, SearchText, MaxResults).Select(command => CommandRow(target, command, appIcon)));
+        }
+        else
+        {
+            items.Add(new ListItem(new NoOpCommand()) { Title = StatusMessage(scan.Status, name) });
+        }
 
-                return (IListItem)item;
-            })
-            .ToArray();
+        // Saved (opened-on-screen) menus can go out of date, so offer a deliberate rescan at the end of the list.
+        if (scan.Source == ScanSource.Cache && exe is not null && string.IsNullOrWhiteSpace(SearchText))
+        {
+            items.Add(ScanRow(
+                target,
+                exe,
+                name,
+                appIcon,
+                $"Refresh {name} menus",
+                "Scan again if its menus changed. The palette closes while they flash open once."));
+        }
+
+        return [.. items];
     }
 
-    private static readonly string IconCacheDirectory = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "MenuSearch",
-        "icons");
+    private ListItem ScanRow(IntPtr target, string exe, string appName, IconInfo? appIcon, string title, string subtitle)
+    {
+        var row = new ListItem(new ScanMenusCommand(target, exe, appName, _menuCache, _policy.Invalidate))
+        {
+            Title = title,
+            Subtitle = subtitle,
+        };
+        if (appIcon is not null)
+        {
+            row.Icon = appIcon;
+        }
+
+        return row;
+    }
+
+    private static ListItem CommandRow(IntPtr target, MenuCommand command, IconInfo? appIcon)
+    {
+        var item = new ListItem(new InvokeMenuCommand(target, command))
+        {
+            Title = command.Path[^1],
+            Subtitle = command.DisplayPath,
+            Tags = command.Shortcut is { } shortcut ? [new Tag(shortcut)] : [],
+        };
+        if (appIcon is not null)
+        {
+            item.Icon = appIcon;
+        }
+
+        return item;
+    }
 
     /// <summary>
     /// The target app's icon, as a file shared by every result row (one shared in-memory stream left some rows blank).
@@ -240,10 +290,10 @@ internal sealed partial class MenuSearchPage : DynamicListPage
         return memory.ToArray();
     }
 
-    private static string StatusMessage(ScanStatus status) => status switch
+    private static string StatusMessage(ScanStatus status, string appName) => status switch
     {
         ScanStatus.NoWindow => "No app window found",
         ScanStatus.Elevated => "Target app is running as administrator",
-        _ => "This app doesn't expose menus",
+        _ => $"{appName} doesn't expose menus",
     };
 }

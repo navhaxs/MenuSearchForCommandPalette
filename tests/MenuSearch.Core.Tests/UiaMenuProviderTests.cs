@@ -96,4 +96,31 @@ public class UiaMenuProviderTests
 
         Assert.True(form.WaitForDropDownClosed("File", TimeSpan.FromSeconds(2)));
     }
+
+    [Fact]
+    public void CreateCommand_rebinds_a_remembered_path_to_a_window_and_invokes_it()
+    {
+        using var form = TestMenuStripForm.Create(
+            new StripSpec("File", Children: [new StripSpec("Open"), new StripSpec("Save")]));
+
+        var command = UiaMenuProvider.CreateCommand(form.Hwnd, ["File", "Open"], "Ctrl+O");
+
+        Assert.Equal("File > Open", command.DisplayPath);
+        Assert.Equal("Ctrl+O", command.Shortcut);
+        Assert.True(command.Invoke());
+        Assert.True(form.WaitForClick("Open", TimeSpan.FromSeconds(2)));
+    }
+
+    [Fact]
+    public void A_scan_budget_limits_how_long_the_menus_are_read()
+    {
+        using var form = TestMenuStripForm.Create(
+            new StripSpec("File", Children: [new StripSpec("Open"), new StripSpec("Save")]));
+
+        var none = new UiaMenuProvider(TimeSpan.Zero).GetCommands(form.Hwnd, CancellationToken.None);
+        var all = new UiaMenuProvider(TimeSpan.FromSeconds(30)).GetCommands(form.Hwnd, CancellationToken.None);
+
+        Assert.Empty(none);
+        Assert.Equal(2, all.Count);
+    }
 }
