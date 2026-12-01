@@ -1,0 +1,11 @@
+{
+  "profiles": {
+    "MenuSearch (Package)": {
+      "commandName": "MsixPackage",
+      "doNotLaunchApp": true
+    },
+    "MenuSearch (Unpackaged)": {
+      "commandName": "Project"
+    }
+  }
+}
