@@ -37,7 +37,7 @@ internal sealed partial class MenuSearchPage : DynamicListPage
         Icon = IconHelpers.FromRelativePath("Assets\\MenuSearch.png");
         Title = "Search Menu Items";
         Name = "Open";
-        PlaceholderText = "Search the menus of the app behind this window";
+        PlaceholderText = "Search menu items in the active app";
     }
 
     public override IListItem[] GetItems()

@@ -24,7 +24,7 @@ public partial class MenuSearchCommandsProvider : CommandProvider
             new CommandItem(new MenuSearchPage())
             {
                 Title = "Search Menu Items",
-                Subtitle = "Search the menus of the previous app",
+                Subtitle = "Search the menus of the active app",
             },
         ];
     }
