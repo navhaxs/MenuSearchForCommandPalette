@@ -107,6 +107,12 @@ internal sealed partial class MenuSearchPage : DynamicListPage
         }
     }
 
+    private sealed record ScanOutcome(IntPtr Target, ScanResult Result, string? Exe, string? AppName, IconInfo? Icon);
+
+    // Classic menus and saved scans take milliseconds. Use their result right inside GetItems: a change notification
+    // raised this early can fire before the host is listening for it, which left the list stuck on "Reading...".
+    private static readonly TimeSpan QuickScanWait = TimeSpan.FromMilliseconds(1500);
+
     private void StartScan(IntPtr target)
     {
         CancellationTokenSource cancel;
@@ -120,46 +126,68 @@ internal sealed partial class MenuSearchPage : DynamicListPage
         _policy.NoteScanStarted(target);
         IsLoading = true;
         Trace.Log($"scan start target={target}");
-        _ = Task.Run(() =>
-        {
-            var exe = AppIcon.GetExecutablePath(target);
-            ScanResult result;
-            try
-            {
-                result = MenuScanner.ScanQuick(target, _win32, _menuCache, _ => exe, cancel.Token);
-            }
-            catch (OperationCanceledException)
-            {
-                return;
-            }
-            catch (Exception ex)
-            {
-                Trace.Log($"scan failed: {ex}");
-                result = new ScanResult(ScanStatus.NoMenus, []);
-            }
 
-            var appIcon = LoadAppIcon(exe);
-            var appName = exe is null ? null : AppName.FromExecutable(exe);
-            lock (_gate)
+        var finished = SyncOrAsync.TryRun(
+            () => ReadMenus(target, cancel.Token),
+            QuickScanWait,
+            late =>
             {
-                if (cancel.IsCancellationRequested)
+                if (late is not null && Apply(late, cancel))
                 {
-                    return;
+                    IsLoading = false;
+                    RaiseItemsChanged();
                 }
+            },
+            out var outcome);
 
-                _target = target;
-                _scan = result;
-                _exe = exe;
-                _appName = appName;
-                _appIcon = appIcon;
+        if (finished && outcome is not null && Apply(outcome, cancel))
+        {
+            IsLoading = false;
+        }
+    }
+
+    private ScanOutcome? ReadMenus(IntPtr target, CancellationToken ct)
+    {
+        var exe = AppIcon.GetExecutablePath(target);
+        ScanResult result;
+        try
+        {
+            result = MenuScanner.ScanQuick(target, _win32, _menuCache, _ => exe, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
+        }
+        catch (Exception ex)
+        {
+            Trace.Log($"scan failed: {ex}");
+            result = new ScanResult(ScanStatus.NoMenus, []);
+        }
+
+        return new ScanOutcome(target, result, exe, exe is null ? null : AppName.FromExecutable(exe), LoadAppIcon(exe));
+    }
+
+    /// <summary>Publishes a finished scan unless a newer one replaced it. Returns whether it was applied.</summary>
+    private bool Apply(ScanOutcome outcome, CancellationTokenSource cancel)
+    {
+        lock (_gate)
+        {
+            if (cancel.IsCancellationRequested)
+            {
+                return false;
             }
 
-            PlaceholderText = appName is null ? DefaultPlaceholder : $"Search {appName} menus";
-            _policy.NoteScanCompleted();
-            Trace.Log($"scan done status={result.Status} source={result.Source} commands={result.Commands.Count}");
-            IsLoading = false;
-            RaiseItemsChanged();
-        });
+            _target = outcome.Target;
+            _scan = outcome.Result;
+            _exe = outcome.Exe;
+            _appName = outcome.AppName;
+            _appIcon = outcome.Icon;
+        }
+
+        PlaceholderText = outcome.AppName is null ? DefaultPlaceholder : $"Search {outcome.AppName} menus";
+        _policy.NoteScanCompleted();
+        Trace.Log($"scan done status={outcome.Result.Status} source={outcome.Result.Source} commands={outcome.Result.Commands.Count}");
+        return true;
     }
 
     private IListItem[] BuildItems()
