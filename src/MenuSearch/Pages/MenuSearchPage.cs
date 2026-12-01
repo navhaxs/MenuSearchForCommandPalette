@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using MenuSearch.Core;
 using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
+using Windows.Storage.Streams;
 
 namespace MenuSearch;
 
@@ -29,10 +30,11 @@ internal sealed partial class MenuSearchPage : DynamicListPage
     private CancellationTokenSource? _scanCancel;
     private ScanResult? _scan; // null while a scan is running
     private IntPtr _target;
+    private IconInfo? _appIcon;
 
     public MenuSearchPage()
     {
-        Icon = IconHelpers.FromRelativePath("Assets\\StoreLogo.png");
+        Icon = IconHelpers.FromRelativePath("Assets\\MenuSearch.png");
         Title = "Search Menu Items";
         Name = "Open";
         PlaceholderText = "Search the menus of the app behind this window";
@@ -86,6 +88,7 @@ internal sealed partial class MenuSearchPage : DynamicListPage
                 result = new ScanResult(ScanStatus.NoMenus, []);
             }
 
+            var appIcon = LoadAppIcon(target);
             lock (_gate)
             {
                 if (cancel.IsCancellationRequested)
@@ -95,6 +98,7 @@ internal sealed partial class MenuSearchPage : DynamicListPage
 
                 _target = target;
                 _scan = result;
+                _appIcon = appIcon;
             }
 
             _policy.NoteScanCompleted();
@@ -108,10 +112,12 @@ internal sealed partial class MenuSearchPage : DynamicListPage
     {
         ScanResult? scan;
         IntPtr target;
+        IconInfo? appIcon;
         lock (_gate)
         {
             scan = _scan;
             target = _target;
+            appIcon = _appIcon;
         }
 
         if (scan is null)
@@ -125,13 +131,44 @@ internal sealed partial class MenuSearchPage : DynamicListPage
         }
 
         return MenuFilter.Apply(scan.Commands, SearchText, MaxResults)
-            .Select(command => (IListItem)new ListItem(new InvokeMenuCommand(target, command))
+            .Select(command =>
             {
-                Title = command.Path[^1],
-                Subtitle = command.DisplayPath,
-                Tags = command.Shortcut is { } shortcut ? [new Tag(shortcut)] : [],
+                var item = new ListItem(new InvokeMenuCommand(target, command))
+                {
+                    Title = command.Path[^1],
+                    Subtitle = command.DisplayPath,
+                    Tags = command.Shortcut is { } shortcut ? [new Tag(shortcut)] : [],
+                };
+                if (appIcon is not null)
+                {
+                    item.Icon = appIcon;
+                }
+
+                return (IListItem)item;
             })
             .ToArray();
+    }
+
+    /// <summary>The target app's icon (from its executable), shared by every result row. Null when unavailable.</summary>
+    private static IconInfo? LoadAppIcon(IntPtr target)
+    {
+        try
+        {
+            var exe = AppIcon.GetExecutablePath(target);
+            var stream = exe is null ? null : ThumbnailHelper.GetThumbnail(exe).GetAwaiter().GetResult();
+            if (stream is null)
+            {
+                return null;
+            }
+
+            var data = new IconData(RandomAccessStreamReference.CreateFromStream(stream));
+            return new IconInfo(data, data);
+        }
+        catch (Exception ex)
+        {
+            Trace.Log($"app icon failed: {ex.Message}");
+            return null;
+        }
     }
 
     private static string StatusMessage(ScanStatus status) => status switch

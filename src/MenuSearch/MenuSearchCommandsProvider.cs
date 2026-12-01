@@ -19,7 +19,7 @@ public partial class MenuSearchCommandsProvider : CommandProvider
     public MenuSearchCommandsProvider()
     {
         DisplayName = "Menu Search";
-        Icon = IconHelpers.FromRelativePath("Assets\\StoreLogo.png");
+        Icon = IconHelpers.FromRelativePath("Assets\\MenuSearch.png");
         _commands = [
             new CommandItem(new MenuSearchPage())
             {
