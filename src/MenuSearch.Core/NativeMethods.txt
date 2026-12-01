@@ -20,3 +20,7 @@ GetCurrentProcess
 CloseHandle
 TOKEN_ELEVATION
 WINDOW_EX_STYLE
+SetForegroundWindow
+ShowWindow
+IsIconic
+SHOW_WINDOW_CMD
