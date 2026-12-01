@@ -23,6 +23,8 @@
     <Content Include="Assets\Square44x44Logo.targetsize-24_altform-unplated.png" />
     <Content Include="Assets\StoreLogo.png" />
     <Content Include="Assets\MenuSearch.png" />
+    <!-- The loose (Add-AppxPackage -Register) layout is the build output folder, so assets must be copied there. -->
+    <Content Update="Assets\*.png" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\Wide310x150Logo.scale-200.png" />
   </ItemGroup>
 
