@@ -20,6 +20,8 @@ internal sealed partial class MenuSearchPage : DynamicListPage
     // Building thousands of ListItems over COM is slow; show the best matches only.
     private const int MaxResults = 500;
 
+    private const string DefaultPlaceholder = "Search menu items in the active app";
+
     private readonly IMenuProvider _provider = new CompositeMenuProvider(new Win32MenuProvider(), new UiaMenuProvider());
 
     // Command Palette gives no "page opened" signal, so rescans follow the window behind the palette, the age of the
@@ -37,7 +39,7 @@ internal sealed partial class MenuSearchPage : DynamicListPage
         Icon = IconHelpers.FromRelativePath("Assets\\MenuSearch.png");
         Title = "Search Menu Items";
         Name = "Open";
-        PlaceholderText = "Search menu items in the active app";
+        PlaceholderText = DefaultPlaceholder;
     }
 
     public override IListItem[] GetItems()
@@ -88,7 +90,9 @@ internal sealed partial class MenuSearchPage : DynamicListPage
                 result = new ScanResult(ScanStatus.NoMenus, []);
             }
 
-            var appIcon = LoadAppIcon(target);
+            var exe = AppIcon.GetExecutablePath(target);
+            var appIcon = LoadAppIcon(exe);
+            var appName = exe is null ? null : AppName.FromExecutable(exe);
             lock (_gate)
             {
                 if (cancel.IsCancellationRequested)
@@ -101,6 +105,7 @@ internal sealed partial class MenuSearchPage : DynamicListPage
                 _appIcon = appIcon;
             }
 
+            PlaceholderText = appName is null ? DefaultPlaceholder : $"Search {appName} menus";
             _policy.NoteScanCompleted();
             Trace.Log($"scan done status={result.Status} commands={result.Commands.Count}");
             IsLoading = false;
@@ -158,16 +163,15 @@ internal sealed partial class MenuSearchPage : DynamicListPage
     /// The target app's icon, as a file shared by every result row (one shared in-memory stream left some rows blank).
     /// Null when unavailable.
     /// </summary>
-    private static IconInfo? LoadAppIcon(IntPtr target)
+    private static IconInfo? LoadAppIcon(string? exe)
     {
+        if (exe is null)
+        {
+            return null;
+        }
+
         try
         {
-            var exe = AppIcon.GetExecutablePath(target);
-            if (exe is null)
-            {
-                return null;
-            }
-
             var file = AppIconCache.GetOrCreateFile(exe, IconCacheDirectory, () => RenderIcon(exe));
             return file is null ? null : new IconInfo(file);
         }
