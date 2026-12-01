@@ -16,6 +16,7 @@ public class ResolveManualTests(ITestOutputHelper output)
         output.WriteLine($"RESOLVED hwnd={hwnd} title='{title}'");
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Interoperability", "CA1838", Justification = "manual helper")]
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int count);
 }

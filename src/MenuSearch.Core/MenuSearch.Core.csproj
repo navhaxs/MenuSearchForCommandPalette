@@ -5,9 +5,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RootNamespace>MenuSearch.Core</RootNamespace>
-    <IsAotCompatible>true</IsAotCompatible>
+    <!-- FlaUI (COM interop + reflection) is not trim/AOT clean; see ledger ruling (Task 5). -->
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="FlaUI.UIA3" />
     <PackageReference Include="Microsoft.Windows.CsWin32">
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>

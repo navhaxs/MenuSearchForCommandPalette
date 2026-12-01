@@ -1,4 +1,3 @@
-using System.Text;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.UI.WindowsAndMessaging;
@@ -67,7 +66,7 @@ public sealed unsafe class Win32MenuProvider : IMenuProvider
                 continue;
             }
 
-            var label = CleanText(raw, out var shortcut);
+            var label = MenuText.Clean(raw, out var shortcut);
             if (label.Length == 0)
             {
                 continue;
@@ -126,34 +125,5 @@ public sealed unsafe class Win32MenuProvider : IMenuProvider
 
             return new string(p, 0, (int)info.cch);
         }
-    }
-
-    /// <summary>Splits off the shortcut after the first tab and strips '&amp;' mnemonics ('&amp;&amp;' is a literal '&amp;').</summary>
-    private static string CleanText(string raw, out string? shortcut)
-    {
-        var tab = raw.IndexOf('\t');
-        shortcut = null;
-        if (tab >= 0)
-        {
-            var hint = raw[(tab + 1)..].Trim();
-            shortcut = hint.Length == 0 ? null : hint;
-            raw = raw[..tab];
-        }
-
-        var text = new StringBuilder(raw.Length);
-        for (var i = 0; i < raw.Length; i++)
-        {
-            if (raw[i] != '&')
-            {
-                text.Append(raw[i]);
-            }
-            else if (i + 1 < raw.Length && raw[i + 1] == '&')
-            {
-                text.Append('&');
-                i++;
-            }
-        }
-
-        return text.ToString().Trim();
     }
 }
