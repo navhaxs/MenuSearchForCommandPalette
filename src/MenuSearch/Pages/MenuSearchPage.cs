@@ -77,6 +77,7 @@ internal sealed partial class MenuSearchPage : DynamicListPage
         // Reading some apps' menus (UI Automation opening real popups) activates them and takes keyboard focus away
         // from the palette. Remember the palette now and give focus back when the scan ends.
         var palette = FocusGuard.CapturePaletteWindow();
+        Trace.Log($"scan start target={target} palette={palette}");
         _ = Task.Run(() =>
         {
             ScanResult result;

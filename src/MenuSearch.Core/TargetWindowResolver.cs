@@ -70,7 +70,18 @@ public static unsafe class TargetWindowResolver
             },
             0);
 
-        return Pick(windows, excluded);
+        var picked = Pick(windows, excluded);
+        if (Diagnostics.Enabled)
+        {
+            var foreground = PInvoke.GetForegroundWindow();
+            var top = windows
+                .Where(w => w.IsVisible && !w.IsCloaked && !w.IsToolWindow && w.Title.Length > 0)
+                .Take(6)
+                .Select(w => $"{w.Hwnd}:'{(w.Title.Length > 24 ? w.Title[..24] : w.Title)}':pid{w.ProcessId}{(w.IsTopmost ? ":TOPMOST" : string.Empty)}{(excluded.Contains(w.ProcessId) ? ":excluded" : string.Empty)}");
+            Diagnostics.Log($"resolve -> {picked}; foreground={(IntPtr)foreground.Value}; z-order: {string.Join(" | ", top)}");
+        }
+
+        return picked;
     }
 
     private static WindowInfo Describe(HWND hwnd)

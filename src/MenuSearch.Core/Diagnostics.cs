@@ -5,5 +5,7 @@ public static class Diagnostics
 {
     public static Action<string>? Sink { get; set; }
 
+    public static bool Enabled => Sink is not null;
+
     internal static void Log(string message) => Sink?.Invoke(message);
 }
