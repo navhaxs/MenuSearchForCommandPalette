@@ -61,3 +61,9 @@ readable), and the composite used the Win32 result.
 - [ ] The palette stays responsive while a big menu scans.
 - [ ] Rescan policy: opening over a different app rescans; reopening over the same app rescans after 5 s; typing never rescans. Use the trace log to check how Command Palette calls the page.
 - [ ] UIA path (e.g. a WPF app): the target app is not given focus before invoking; confirm commands still run.
+
+## License
+
+[MIT](LICENSE). The extension scaffolding under `src/MenuSearch` (project files, `Program.cs`, manifest) comes from the
+Microsoft PowerToys Command Palette extension template, which is also MIT licensed; its Microsoft copyright headers
+are kept on those files.
